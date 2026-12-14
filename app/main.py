@@ -82,6 +82,35 @@ class VerifiedMedicine(Base):
     effective_date: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     source_record_id: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+
+class ComparisonCandidate(Base):
+    __tablename__ = "comparison_candidates"
+    record_key: Mapped[str] = mapped_column(String(250), primary_key=True)
+    generic_formulation: Mapped[str] = mapped_column(Text)
+    pmbi_drug_code: Mapped[str] = mapped_column(String(40))
+    pmbi_product_name: Mapped[str] = mapped_column(Text)
+    dosage_form: Mapped[str] = mapped_column(Text)
+    pmbi_pack_size: Mapped[str] = mapped_column(String(80))
+    pmbi_mrp: Mapped[float] = mapped_column(Float)
+    pmbi_per_unit_mrp: Mapped[float] = mapped_column(Float)
+    brand_composition: Mapped[str] = mapped_column(Text)
+    brand_product: Mapped[str] = mapped_column(Text)
+    manufacturer: Mapped[str] = mapped_column(Text)
+    brand_pack_size: Mapped[str] = mapped_column(String(80))
+    brand_mrp: Mapped[float] = mapped_column(Float)
+    brand_per_unit_mrp: Mapped[float] = mapped_column(Float)
+    brand_mrp_date: Mapped[str] = mapped_column(String(40))
+    brand_price_source: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    pmbi_research_mrp: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    pmbi_research_date: Mapped[str] = mapped_column(Text)
+    verification_status: Mapped[str] = mapped_column(Text)
+    clinical_note: Mapped[str] = mapped_column(Text)
+    pmbi_file_supplied_date: Mapped[str] = mapped_column(Text)
+    formulation_key: Mapped[str] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(Text)
+    confidence_level: Mapped[str] = mapped_column(Text)
+
 engine_kwargs = {"pool_pre_ping": True}
 if DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
@@ -126,6 +155,49 @@ def init_db():
         if db.scalar(select(func.count()).select_from(LegacyMedicine)) == 0:
             db.add(LegacyMedicine(search_terms="dolo 650|paracetamol 650|crocin 650|paracetamol", name="Paracetamol 650 mg (illustrative entry)", composition="Paracetamol 650 mg", strength="650 mg", form="Tablet", manufacturer="Not verified", brand_price=30, generic_name="Paracetamol 650 mg (sample catalogue entry)", generic_composition="Paracetamol 650 mg", generic_price=10, verdict="ask_doctor", reason="Illustrative catalogue data only. Confirm the exact product, current price, suitability and availability with a pharmacist or doctor.", confidence=0.82, source="Local demonstration dataset — not live government data"))
             db.add(LegacyMedicine(search_terms="thyronorm|thyroxine", name="Thyroxine 100 mcg (illustrative entry)", composition="Thyroxine 100 mcg", strength="100 mcg", form="Tablet", manufacturer="Not verified", brand_price=160, generic_name="No alternative confirmed", generic_composition="", generic_price=None, verdict="ask_doctor", reason="Thyroid medicines may require consistency and monitoring. Ask your prescriber before any brand change.", confidence=0.70, source="Local demonstration dataset — not live government data"))
+        # Load the 32 source-backed comparison candidates once. These are not
+        # represented as independently verified live prices; provenance and review
+        # status remain visible in every API response.
+        candidate_csv = ROOT / "data" / "medsetu_pmbi_nppa_comparison_candidates.csv"
+        if candidate_csv.exists():
+            with candidate_csv.open("r", encoding="utf-8-sig", newline="") as f:
+                for item in csv.DictReader(f):
+                    code = (item.get("PMBI Drug Code") or "").strip()
+                    form_key = (item.get("Distinct formulation key") or "").strip()
+                    key = f"{code}:{form_key}"
+                    if not code or db.get(ComparisonCandidate, key):
+                        continue
+                    def num(field):
+                        value = (item.get(field) or "").strip()
+                        try: return float(value) if value else None
+                        except ValueError: return None
+                    db.add(ComparisonCandidate(
+                        record_key=key,
+                        generic_formulation=item.get("Generic formulation",""),
+                        pmbi_drug_code=code,
+                        pmbi_product_name=item.get("PMBI exact product name (uploaded CSV)",""),
+                        dosage_form=item.get("Dosage form / release",""),
+                        pmbi_pack_size=item.get("PMBI pack size",""),
+                        pmbi_mrp=num("PMBI MRP from uploaded CSV (INR)") or 0,
+                        pmbi_per_unit_mrp=num("PMBI per-unit MRP (INR)") or 0,
+                        brand_composition=item.get("Brand composition (source-page formulation label)",""),
+                        brand_product=item.get("Branded product",""),
+                        manufacturer=item.get("Manufacturer",""),
+                        brand_pack_size=item.get("Brand pack size (units)",""),
+                        brand_mrp=num("Brand MRP (INR)") or 0,
+                        brand_per_unit_mrp=num("Brand MRP per unit (INR)") or 0,
+                        brand_mrp_date=item.get("Brand MRP date",""),
+                        brand_price_source=item.get("Brand price source",""),
+                        source_url=item.get("Source URL",""),
+                        pmbi_research_mrp=num("PMBI MRP shown by research source (INR)"),
+                        pmbi_research_date=item.get("PMBI source date shown",""),
+                        verification_status=item.get("Match / verification status",""),
+                        clinical_note=item.get("Clinical note",""),
+                        pmbi_file_supplied_date=item.get("PMBI file supplied date",""),
+                        formulation_key=form_key,
+                        source_type=item.get("Source type",""),
+                        confidence_level=item.get("Confidence level","")
+                    ))
         # No Kendra rows are preloaded. The supplied source PDF contained only
         # the heading "List of Kendra" and no names, addresses, PIN codes or phones.
         # Do not invent listings; add verified records through the admin dashboard.
@@ -217,6 +289,47 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
         verified_alternatives = db.scalars(select(VerifiedMedicine).where(VerifiedMedicine.composition == verified_match.composition, VerifiedMedicine.strength == verified_match.strength, VerifiedMedicine.dosage_form == verified_match.dosage_form, VerifiedMedicine.pack_size == verified_match.pack_size, VerifiedMedicine.id != verified_match.id).order_by(VerifiedMedicine.mrp_inr.asc())).all()
         alternatives = [{"name":x.product_name,"manufacturer":x.manufacturer,"price":x.mrp_inr,"composition":x.composition,"strength":x.strength,"form":x.dosage_form,"pack_size":x.pack_size,"data_status":"VERIFIED_SOURCE","source":x.source_name,"source_checked_at":x.source_checked_at,"source_url":x.source_url} for x in verified_alternatives]
         return {"result": {"name": verified_match.product_name, "composition": verified_match.composition, "strength": verified_match.strength, "form": verified_match.dosage_form, "manufacturer": verified_match.manufacturer or "Not listed by source", "brand_price": verified_match.mrp_inr, "generic_name": "No verified comparison record", "generic_composition": "", "generic_price": None, "alternatives": alternatives, "verdict": "not_enough_data", "reason": "This is a source-documented listed MRP. It does not confirm local stock, the price at a specific shop, or clinical interchangeability. Check the exact pack and consult a registered pharmacist or prescriber before any change.", "confidence": None, "source": verified_match.source_name + " · checked " + verified_match.source_checked_at, "source_url": verified_match.source_url, "pack_size": verified_match.pack_size, "effective_date": verified_match.effective_date, "data_status": "VERIFIED_SOURCE"}}
+    candidate = db.scalar(select(ComparisonCandidate).where(or_(
+        func.lower(ComparisonCandidate.generic_formulation).like(f"%{q}%"),
+        func.lower(ComparisonCandidate.pmbi_product_name).like(f"%{q}%"),
+        func.lower(ComparisonCandidate.brand_product).like(f"%{q}%"),
+        func.lower(ComparisonCandidate.brand_composition).like(f"%{q}%")
+    )).limit(1))
+    if candidate:
+        per_unit_difference = round(candidate.brand_per_unit_mrp - candidate.pmbi_per_unit_mrp, 2)
+        return {"result": {
+            "name": candidate.brand_product,
+            "composition": candidate.generic_formulation,
+            "strength": candidate.generic_formulation,
+            "form": candidate.dosage_form,
+            "manufacturer": candidate.manufacturer,
+            "brand_price": candidate.brand_per_unit_mrp,
+            "generic_name": candidate.pmbi_product_name,
+            "generic_composition": candidate.generic_formulation,
+            "generic_price": candidate.pmbi_per_unit_mrp,
+            "saving": per_unit_difference if per_unit_difference > 0 else None,
+            "verdict": "not_enough_data",
+            "reason": "Price comparison candidate only. The uploaded project dataset records source-backed values, but exact current pack labels and PMBI/brand pack equivalence have not been independently verified. Per-unit MRP comparison is arithmetic, not evidence of clinical interchangeability. Confirm with a pharmacist.",
+            "confidence": None,
+            "source": "MedSetu comparison dataset · supplied 11 Dec 2026 · review required",
+            "source_url": candidate.source_url,
+            "pack_size": "PMBI " + candidate.pmbi_pack_size + " · Brand " + candidate.brand_pack_size,
+            "data_status": "SOURCE_BACKED_CANDIDATE",
+            "pmbi_drug_code": candidate.pmbi_drug_code,
+            "pmbi_pack_mrp": candidate.pmbi_mrp,
+            "pmbi_per_unit_mrp": candidate.pmbi_per_unit_mrp,
+            "brand_pack_mrp": candidate.brand_mrp,
+            "brand_per_unit_mrp": candidate.brand_per_unit_mrp,
+            "brand_mrp_date": candidate.brand_mrp_date,
+            "pmbi_research_mrp": candidate.pmbi_research_mrp,
+            "pmbi_research_date": candidate.pmbi_research_date,
+            "verification_status": candidate.verification_status,
+            "clinical_note": candidate.clinical_note,
+            "brand_price_source": candidate.brand_price_source,
+            "price_basis": "MRP per unit; pack MRPs and pack sizes shown separately",
+            "source_type": candidate.source_type,
+            "confidence_level": candidate.confidence_level
+        }}
     legacy=db.scalars(select(LegacyMedicine)).all()
     match=next((r for r in legacy if any(t.strip().lower() in q or q in t.strip().lower() for t in r.search_terms.split("|"))),None)
     if match:
