@@ -79,6 +79,17 @@ def init_db():
         (ROOT / "data").mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
+        # Keep the bundled demonstration catalogue capped at 32 rows.
+        # Remove only the eight retired bundled IDs; preserve other admin records.
+        retired_ids = [f"MED{i:03d}" for i in range(33, 41)]
+        retired_rows = db.scalars(
+            select(CatalogueMedicine).where(
+                CatalogueMedicine.medicine_id.in_(retired_ids),
+                CatalogueMedicine.data_status == "DEMO_ONLY"
+            )
+        ).all()
+        for row in retired_rows:
+            db.delete(row)
         if db.scalar(select(func.count()).select_from(CatalogueMedicine)) == 0:
             csv_file = ROOT / "data" / "medsetu_demo_medicine_catalogue.csv"
             if csv_file.exists():
@@ -156,6 +167,11 @@ def service_worker(): return FileResponse(ROOT / "frontend" / "sw.js", media_typ
 def health(): return {"status":"ok", "database":"connected", "database_type":"postgresql" if DATABASE_URL.startswith("postgresql") else "sqlite-local"}
 @app.get("/api/info")
 def api_info(): return {"name":"MedSetu API", "status":"running", "docs":"/docs", "notice":"Educational prototype. MedSetu informs; it never prescribes."}
+
+@app.get("/api/config")
+def public_config():
+    # Browser keys are public; restrict by HTTP referrer and enabled APIs in Google Cloud.
+    return {"google_maps_browser_key": os.getenv("GOOGLE_MAPS_BROWSER_KEY", "")}
 
 @app.post("/api/compare")
 @app.post("/compare")
