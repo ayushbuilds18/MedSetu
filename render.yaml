@@ -19,8 +19,6 @@ services:
         sync: false
       - key: COOKIE_SECURE
         value: "true"
-      - key: GOOGLE_MAPS_BROWSER_KEY
-        sync: false
 
 databases:
   - name: medsetu-db
