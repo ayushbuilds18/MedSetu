@@ -169,32 +169,87 @@
     } catch {toast("OCR endpoint is not connected yet. You can still type the medicine name manually.");}
   });
   $("#clear-file").addEventListener("click",()=>{fileInput.value="";$("#file-preview").hidden=true;$("#file-preview").innerHTML="";$("#clear-file").hidden=true;});
-  $("#kendra-form").addEventListener("submit",async e=>{
-    e.preventDefault();const q=$("#kendra-location").value.trim();const out=$("#kendra-results");
-    out.innerHTML='<div class="empty-state"><h2>Looking for listings…</h2><p>Checking available store information.</p></div>';
+  let googleMap=null, googleMarkers=[], googleMapsPromise=null;
+  function setMapStatus(message){ $("#map-status").textContent=message; }
+  async function loadGoogleMaps(){
+    if(window.google?.maps?.importLibrary) return window.google.maps;
+    if(googleMapsPromise) return googleMapsPromise;
+    googleMapsPromise=(async()=>{
+      const cfg=await fetch("/api/config").then(r=>{if(!r.ok)throw new Error("Could not load map configuration");return r.json();});
+      const key=cfg.google_maps_browser_key;
+      if(!key) throw new Error("Google Maps is not configured yet. Add GOOGLE_MAPS_BROWSER_KEY in the Render environment.");
+      await new Promise((resolve,reject)=>{
+        const script=document.createElement("script");
+        script.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(key)+"&v=weekly";
+        script.async=true;script.defer=true;script.onload=resolve;
+        script.onerror=()=>reject(new Error("Google Maps could not load. Check the API key, billing and API restrictions."));
+        document.head.appendChild(script);
+      });
+      await window.google.maps.importLibrary("maps");
+      await window.google.maps.importLibrary("places");
+      await window.google.maps.importLibrary("geocoding");
+      return window.google.maps;
+    })();
+    return googleMapsPromise;
+  }
+  function clearGoogleMarkers(){googleMarkers.forEach(marker=>marker.setMap(null));googleMarkers=[];}
+  function mapsSearchUrl(query){return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent("Jan Aushadhi Kendra near "+query);}
+  function renderPlaceResults(places,query){
+    const out=$("#kendra-results");
+    if(!places.length){
+      out.innerHTML='<div class="empty-state"><h2>No matching Google Maps results</h2><p>Try a nearby city or PIN code. You can also check the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
+      setMapStatus("No matching places were returned. Google Maps coverage and place names may vary.");
+      return;
+    }
+    out.innerHTML=places.map(p=>{
+      const name=p.displayName?.text||"Possible Jan Aushadhi location";
+      const address=p.formattedAddress||"Address not provided by Google Maps";
+      const url=p.googleMapsURI||mapsSearchUrl(query);
+      const rating=p.rating?(" · Google rating "+safe(p.rating)):"";
+      return '<article class="kendra-result"><div class="action-icon teal">⌖</div><div><strong>'+safe(name)+'</strong><p>'+safe(address)+rating+'</p><span class="map-unverified">Google Maps result · not PMBI verified</span><br><a href="'+safe(url)+'" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a></div></article>';
+    }).join("");
+    setMapStatus(places.length+" Google Maps result(s). These are not verified Jan Aushadhi Kendra records; confirm using the official locator before travelling.");
+  }
+  async function searchGooglePlaces(query){
+    const out=$("#kendra-results");
+    out.innerHTML='<div class="empty-state"><h2>Searching Google Maps…</h2><p>Finding places matching Jan Aushadhi near '+safe(query)+'.</p></div>';
     try{
-      const response=await fetchCandidates(API.kendras,{method:"GET",headers:{"Accept":"application/json"}});
-      const d=response.data;const items=Array.isArray(d)?d:(d.results||d.kendras||d.items||[]);
-      if(!items.length){
-        out.innerHTML=`<div class="empty-state"><h2>No verified local listings found</h2><p>${safe(d.notice||"No matching Kendra records are stored in this demo database.")}</p><p>Try another city or PIN code, or check the official Jan Aushadhi website for current store details.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/">Open official Jan Aushadhi website ↗</a></div>`;
-      } else {
-        out.innerHTML=items.map(k=>`<article class="kendra-result"><div class="action-icon teal">⌖</div><div><strong>${safe(k.name||k.kendra_name||"Jan Aushadhi Kendra")}</strong><p>${safe(k.address||k.location||"Address not provided")}${k.pincode?" · PIN "+safe(k.pincode):""}</p>${k.phone?`<a href="tel:${safe(k.phone)}">Call ${safe(k.phone)}</a>`:""}</div></article>`).join("")+`<p class="search-foot">${safe(d.notice||"Verify store details before travelling.")}</p>`;
-      }
-    }catch{
-      out.innerHTML=`<div class="option-card"><span class="action-icon blue">↗</span><div><strong>Use the official locator</strong><p>The local store-search API is not connected. Search for <b>${safe(q)}</b> on the official Jan Aushadhi website and call to confirm stock.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/">Open official website ↗</a></div></div>`;
+      const maps=await loadGoogleMaps();
+      const {Place}=await maps.importLibrary("places");
+      const {Geocoder}=await maps.importLibrary("geocoding");
+      const geocoder=new Geocoder();
+      const geocoded=await geocoder.geocode({address:query+", India"});
+      if(!geocoded.results?.length) throw new Error("We could not locate that city or PIN code. Try a more specific location.");
+      const center=geocoded.results[0].geometry.location;
+      if(!googleMap) googleMap=new maps.Map($("#google-map"),{center,zoom:13,mapTypeControl:false,streetViewControl:false,fullscreenControl:true});
+      else {googleMap.setCenter(center);googleMap.setZoom(13);}
+      clearGoogleMarkers();
+      const response=await Place.searchByText({
+        textQuery:"Jan Aushadhi Kendra near "+query+", India",
+        fields:["displayName","formattedAddress","location","rating","googleMapsURI","businessStatus"],
+        maxResultCount:20,
+        locationBias:{circle:{center:{lat:center.lat(),lng:center.lng()},radius:15000}}
+      });
+      const places=response.places||[];
+      places.forEach(place=>{
+        if(!place.location)return;
+        const marker=new maps.Marker({map:googleMap,position:place.location,title:place.displayName?.text||"Possible Jan Aushadhi location"});
+        const info=new maps.InfoWindow({content:"<strong>"+safe(place.displayName?.text||"Possible Jan Aushadhi location")+"</strong><br>"+safe(place.formattedAddress||"")});
+        marker.addListener("click",()=>info.open({anchor:marker,map:googleMap}));
+        googleMarkers.push(marker);
+      });
+      if(places[0]?.location)googleMap.setCenter(places[0].location);
+      renderPlaceResults(places,query);
+    }catch(err){
+      out.innerHTML='<div class="empty-state"><h2>Map search unavailable</h2><p>'+safe(err.message||"Google Maps could not complete this search.")+'</p><p>You can still search directly on Google Maps or use the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="'+safe(mapsSearchUrl(query))+'">Search Google Maps ↗</a><br><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
+      setMapStatus("Map search is not connected. Configure the Google Maps browser key to enable the interactive map.");
     }
+  }
+  $("#kendra-form").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const q=$("#kendra-location").value.trim();
+    if(q) await searchGooglePlaces(q);
   });
-  // Improve location lookup with a query parameter if the backend supports it.
-  const originalFetchCandidates=fetchCandidates;
-  fetchCandidates = async (paths, options) => {
-    if(paths===API.kendras){
-      let last;
-      for(const path of paths){
-        try{const u=new URL(API_BASE+path,window.location.origin);u.searchParams.set("q",$("#kendra-location").value.trim());u.searchParams.set("location",$("#kendra-location").value.trim());const res=await fetch(u.toString(),options);if(res.status===404||res.status===405)continue;if(!res.ok){last=new Error("Request failed");continue;}return {data:await res.json(),path};}catch(e){last=e;}
-      }throw last||new Error("No locator endpoint");
-    }
-    return originalFetchCandidates(paths,options);
-  };
   // Initial state
   updateCount();renderSavings();
 })();
