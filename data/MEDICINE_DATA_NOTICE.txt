@@ -1,7 +1,7 @@
 MedSetu demo medicine catalogue
 ================================
 
-This file contains 40 illustrative catalogue rows (20 composition/form match groups)
+This file contains 32 illustrative catalogue rows (16 composition/form match groups)
 for software demonstration and testing only.
 
 IMPORTANT:
@@ -24,3 +24,5 @@ route, manufacturer, demo_price_inr, demo_match_group, data_status
 
 For a college demo, display a clear banner:
 "DEMO DATA — prices and manufacturer records are illustrative, not verified."
+
+Current prototype scope: MED001–MED032 only. Eight retired bundled demo rows (MED033–MED040) are removed during database initialization. Admin-created records are preserved.
