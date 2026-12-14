@@ -71,7 +71,15 @@
       dataStatus:d.data_status||"",
       sourceUrl:d.source_url||"",
       packSize:d.pack_size||"",
-      isDemo:String(d.data_status||"").toUpperCase()==="DEMO_ONLY"
+      isDemo:String(d.data_status||"").toUpperCase()==="DEMO_ONLY",
+      isCandidate:String(d.data_status||"").toUpperCase()==="SOURCE_BACKED_CANDIDATE",
+      pmbiDrugCode:d.pmbi_drug_code||"", pmbiPackMrp:d.pmbi_pack_mrp??null,
+      pmbiPerUnitMrp:d.pmbi_per_unit_mrp??null, brandPackMrp:d.brand_pack_mrp??null,
+      brandPerUnitMrp:d.brand_per_unit_mrp??null, brandMrpDate:d.brand_mrp_date||"",
+      pmbiResearchMrp:d.pmbi_research_mrp??null, pmbiResearchDate:d.pmbi_research_date||"",
+      verificationStatus:d.verification_status||"", clinicalNote:d.clinical_note||"",
+      brandPriceSource:d.brand_price_source||"", priceBasis:d.price_basis||"",
+      sourceType:d.source_type||"", confidenceLevel:d.confidence_level||""
     };
   }
   function demoResult(query) {
@@ -111,12 +119,12 @@
     const priceAvailable=r.brandPrice!==null&&r.brandPrice!==""&&r.brandPrice!==undefined;
     const altAvailable=r.genericPrice!==null&&r.genericPrice!==""&&r.genericPrice!==undefined;
     const saving= r.saving!==null&&r.saving!==undefined ? Number(r.saving) : (priceAvailable&&altAvailable ? Number(r.brandPrice)-Number(r.genericPrice):null);
-    const sourceLine=r.isDemo?"DEMO ONLY · Fictional test data; not verified market data":(r.source?"Source: "+r.source:"Connected API result");
+    const sourceLine=r.isDemo?"DEMO ONLY · Fictional test data; not verified market data":(r.isCandidate?"SOURCE-BACKED CANDIDATE · Review required":(r.source?"Source: "+r.source:"Connected API result"));
     panel.innerHTML=`<div class="result-shell">
-      <div class="result-head"><div><span class="tag">${r.isDemo?"DEMO DATA — NOT VERIFIED":(r.dataStatus==="VERIFIED_SOURCE"?"OFFICIAL SOURCE RECORD":"MEDICINE RESULT")}</span><h2>${safe(r.name)}</h2><p>${safe([r.strength,r.form,r.packSize].filter(Boolean).join(" · ")||"Details as returned by available data")}</p></div><div class="result-actions"><span class="verdict-badge ${cls}">${safe(verdict)}</span><button class="btn btn-outline" id="save-result">＋ Save to my medicines</button></div></div>
+      <div class="result-head"><div><span class="tag">${r.isDemo?"DEMO DATA — NOT VERIFIED":(r.isCandidate?"SOURCE-BACKED CANDIDATE — REVIEW REQUIRED":(r.dataStatus==="VERIFIED_SOURCE"?"OFFICIAL SOURCE RECORD":"MEDICINE RESULT"))}</span><h2>${safe(r.name)}</h2><p>${safe([r.strength,r.form,r.packSize].filter(Boolean).join(" · ")||"Details as returned by available data")}</p></div><div class="result-actions"><span class="verdict-badge ${cls}">${safe(verdict)}</span><button class="btn btn-outline" id="save-result">＋ Save to my medicines</button></div></div>
       <div class="result-body"><div class="result-grid">
         <div class="result-box"><h3>Medicine details</h3><div class="data-line"><span>Composition</span><strong>${safe(r.composition||"Not available")}</strong></div><div class="data-line"><span>${r.isDemo?"Demo manufacturer":"Manufacturer / brand"}</span><strong>${safe(r.manufacturer||"Not available")}</strong></div><div class="data-line"><span>Dosage form</span><strong>${safe(r.form||"Not available")}</strong></div></div>
-        <div class="result-box"><h3>Price comparison</h3><div class="data-line"><span>${r.isDemo?"Illustrative demo price":(r.dataStatus==="VERIFIED_SOURCE"?"Official listed MRP":"Selected brand price")}</span><strong>${priceAvailable?money(r.brandPrice):"Not available"}</strong></div><div class="data-line"><span>Lowest other listed entry</span><strong>${safe(r.genericName||"Not listed")}</strong></div><div class="data-line"><span>Other entry price</span><strong>${altAvailable?money(r.genericPrice):"Not available"}</strong></div>${saving!==null&&Number.isFinite(saving)&&saving>0?`<div class="saving-banner"><span class="saving-icon">↗</span><div><strong>${money(saving)}</strong><small>Illustrative price difference only · verify pack size and current price</small></div></div>`:"<p class='result-foot'>Price difference appears only when another listed entry has a price.</p>"}</div>
+        <div class="result-box"><h3>Price comparison</h3><div class="data-line"><span>${r.isDemo?"Illustrative demo price":(r.isCandidate?"Brand MRP per unit":(r.dataStatus==="VERIFIED_SOURCE"?"Official listed MRP":"Selected brand price"))}</span><strong>${priceAvailable?money(r.brandPrice):"Not available"}</strong></div><div class="data-line"><span>Lowest other listed entry</span><strong>${safe(r.genericName||"Not listed")}</strong></div><div class="data-line"><span>${r.isCandidate?"PMBI MRP per unit":"Other entry price"}</span><strong>${altAvailable?money(r.genericPrice):"Not available"}</strong></div>${saving!==null&&Number.isFinite(saving)&&saving>0?`<div class="saving-banner"><span class="saving-icon">↗</span><div><strong>${money(saving)}</strong><small>Illustrative price difference only · verify pack size and current price</small></div></div>`:"<p class='result-foot'>Price difference appears only when another listed entry has a price.</p>"}</div>
       </div>
       ${r.sourceLookup?.sources?.length?`<div class="result-box source-lookup"><h3>Check official government price sources</h3><p class="result-foot">These are official lookup portals, not live API results. Confirm the exact strength, dosage form and pack size before comparing prices.</p><div class="source-links">${r.sourceLookup.sources.map(s=>`<a class="btn btn-outline" href="${safe(s.url)}" target="_blank" rel="noopener noreferrer">${safe(s.name)} ↗</a>`).join("")}</div></div>`:""}
       ${r.alternatives?.length?`<div class="result-box alternative-list"><h3>${r.dataStatus==="VERIFIED_SOURCE"?"Other source-verified listed products":"Other demo catalogue entries — not verified alternatives"}</h3><p class="result-foot">Fictional test entries grouped by composition, strength and dosage form. Their manufacturers and prices are not verified real-world listings and must not be used for purchase decisions.</p><div class="data-line"><span>Brand / product</span><span>Manufacturer · listed price</span></div>${r.alternatives.map(a=>`<div class="data-line"><strong>${safe(a.name)}</strong><span>${safe(a.manufacturer||"Not listed")} · <strong>${a.price!==null&&a.price!==undefined?money(a.price):"Price unavailable"}</strong></span></div>`).join("")}<span class="tag">${r.dataStatus==="VERIFIED_SOURCE"?"OFFICIAL SOURCE RECORDS":"DEMO DATA ONLY"}</span></div>`:""}
