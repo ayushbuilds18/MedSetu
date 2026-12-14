@@ -169,86 +169,77 @@
     } catch {toast("OCR endpoint is not connected yet. You can still type the medicine name manually.");}
   });
   $("#clear-file").addEventListener("click",()=>{fileInput.value="";$("#file-preview").hidden=true;$("#file-preview").innerHTML="";$("#clear-file").hidden=true;});
-  let googleMap=null, googleMarkers=[], googleMapsPromise=null;
+  let leafletMap=null, kendraMarkers=[];
   function setMapStatus(message){ $("#map-status").textContent=message; }
-  async function loadGoogleMaps(){
-    if(window.google?.maps?.importLibrary) return window.google.maps;
-    if(googleMapsPromise) return googleMapsPromise;
-    googleMapsPromise=(async()=>{
-      const cfg=await fetch("/api/config").then(r=>{if(!r.ok)throw new Error("Could not load map configuration");return r.json();});
-      const key=cfg.google_maps_browser_key;
-      if(!key) throw new Error("Google Maps is not configured yet. Add GOOGLE_MAPS_BROWSER_KEY in the Render environment.");
-      await new Promise((resolve,reject)=>{
-        const script=document.createElement("script");
-        script.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(key)+"&v=weekly";
-        script.async=true;script.defer=true;script.onload=resolve;
-        script.onerror=()=>reject(new Error("Google Maps could not load. Check the API key, billing and API restrictions."));
-        document.head.appendChild(script);
-      });
-      await window.google.maps.importLibrary("maps");
-      await window.google.maps.importLibrary("places");
-      return window.google.maps;
-    })();
-    return googleMapsPromise;
+  const OSM_TILE_URL="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+  function initLeafletMap(center=[28.6692,77.4538],zoom=12){
+    if(!window.L) throw new Error("Map library did not load. Refresh the page and try again.");
+    if(!leafletMap){
+      leafletMap=L.map("kendra-map").setView(center,zoom);
+      L.tileLayer(OSM_TILE_URL,{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'}).addTo(leafletMap);
+    }else{leafletMap.setView(center,zoom);}
+    return leafletMap;
   }
-  function clearGoogleMarkers(){googleMarkers.forEach(marker=>marker.setMap(null));googleMarkers=[];}
-  function mapsSearchUrl(query){return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent("Jan Aushadhi Kendra near "+query);}
-  function renderPlaceResults(places,query){
+  function clearKendraMarkers(){kendraMarkers.forEach(marker=>marker.remove());kendraMarkers=[];}
+  function osmObjectUrl(element){
+    const type=element.type==="node"?"node":element.type==="way"?"way":"relation";
+    return "https://www.openstreetmap.org/"+type+"/"+element.id;
+  }
+  function renderOsmResults(elements,query){
     const out=$("#kendra-results");
-    if(!places.length){
-      out.innerHTML='<div class="empty-state"><h2>No matching Google Maps results</h2><p>Try a nearby city or PIN code. You can also check the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
-      setMapStatus("No matching places were returned. Google Maps coverage and place names may vary.");
+    if(!elements.length){
+      out.innerHTML='<div class="empty-state"><h2>No matching OpenStreetMap places found</h2><p>OpenStreetMap may not contain nearby Kendra listings. Try another city or PIN code, or verify using the official PMBI locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
+      setMapStatus("No matching OpenStreetMap places were found. This does not mean no Kendra exists in the area.");
       return;
     }
-    out.innerHTML=places.map(p=>{
-      const name=p.displayName?.text||"Possible Jan Aushadhi location";
-      const address=p.formattedAddress||"Address not provided by Google Maps";
-      const url=p.googleMapsURI||mapsSearchUrl(query);
-      const rating=p.rating?(" · Google rating "+safe(p.rating)):"";
-      return '<article class="kendra-result"><div class="action-icon teal">⌖</div><div><strong>'+safe(name)+'</strong><p>'+safe(address)+rating+'</p><span class="map-unverified">Google Maps result · not PMBI verified</span><br><a href="'+safe(url)+'" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a></div></article>';
+    out.innerHTML=elements.map(el=>{
+      const tags=el.tags||{};
+      const name=tags.name||tags.brand||"Possible Jan Aushadhi location";
+      const address=[tags["addr:full"],tags["addr:street"],tags["addr:suburb"],tags["addr:city"],tags["addr:postcode"]].filter(Boolean).join(", ")||"Address not provided in OpenStreetMap";
+      const lat=Number(el.lat??el.center?.lat),lon=Number(el.lon??el.center?.lon);
+      const mapUrl=Number.isFinite(lat)&&Number.isFinite(lon)?"https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=18/"+lat+"/"+lon:osmObjectUrl(el);
+      return '<article class="kendra-result"><div class="action-icon teal">⌖</div><div><strong>'+safe(name)+'</strong><p>'+safe(address)+'</p><span class="map-unverified">OpenStreetMap result · not PMBI verified</span><br><a href="'+safe(mapUrl)+'" target="_blank" rel="noopener noreferrer">View on OpenStreetMap ↗</a></div></article>';
     }).join("");
-    setMapStatus(places.length+" Google Maps result(s). These are not verified Jan Aushadhi Kendra records; confirm using the official locator before travelling.");
+    setMapStatus(elements.length+" OpenStreetMap result(s). These are discovery leads only, not verified Jan Aushadhi Kendra records. Confirm using the official locator before travelling.");
   }
-  async function searchGooglePlaces(query){
+  async function searchOsmPlaces(query){
     const out=$("#kendra-results");
-    out.innerHTML='<div class="empty-state"><h2>Searching Google Maps…</h2><p>Finding places matching Jan Aushadhi near '+safe(query)+'.</p></div>';
+    out.innerHTML='<div class="empty-state"><h2>Finding the location…</h2><p>Looking up '+safe(query)+' and checking OpenStreetMap place data.</p></div>';
     try{
-      const maps=await loadGoogleMaps();
-      const {Place}=await maps.importLibrary("places");
-      const geocoder=new maps.Geocoder();
-      const geocoded=await geocoder.geocode({address:query+", India"});
-      if(!geocoded.results?.length) throw new Error("We could not locate that city or PIN code. Try a more specific location.");
-      const center=geocoded.results[0].geometry.location;
-      if(!googleMap) googleMap=new maps.Map($("#google-map"),{center,zoom:13,mapTypeControl:false,streetViewControl:false,fullscreenControl:true});
-      else {googleMap.setCenter(center);googleMap.setZoom(13);}
-      clearGoogleMarkers();
-      const response=await Place.searchByText({
-        textQuery:"Jan Aushadhi Kendra near "+query+", India",
-        fields:["displayName","formattedAddress","location","rating","googleMapsURI","businessStatus"],
-        maxResultCount:20,
-        region:"IN",
-        language:"en",
-        locationBias:{circle:{center:{lat:center.lat(),lng:center.lng()},radius:15000}}
+      const geocodeUrl="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q="+encodeURIComponent(query+", India");
+      const geoResponse=await fetch(geocodeUrl,{headers:{Accept:"application/json"}});
+      if(!geoResponse.ok)throw new Error("Location search is temporarily unavailable. Please try again later.");
+      const geo=await geoResponse.json();
+      if(!geo.length)throw new Error("We could not locate that city or PIN code. Try a more specific location.");
+      const lat=Number(geo[0].lat),lon=Number(geo[0].lon);
+      const map=initLeafletMap([lat,lon],13);
+      clearKendraMarkers();
+      setMapStatus("Location found. Searching OpenStreetMap for nearby Kendra mentions…");
+      const overpassQuery='[out:json][timeout:20];(nwr(around:15000,'+lat+','+lon+')["name"~"jan.? aushadhi|janaushadhi|jan aushadhi",i];nwr(around:15000,'+lat+','+lon+')["brand"~"jan.? aushadhi|janaushadhi",i];);out center tags;';
+      const response=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:overpassQuery});
+      if(!response.ok)throw new Error("OpenStreetMap place search is busy. Please wait a little and try again.");
+      const data=await response.json();
+      const elements=(data.elements||[]).filter(el=>Number.isFinite(Number(el.lat??el.center?.lat))&&Number.isFinite(Number(el.lon??el.center?.lon)));
+      elements.forEach(el=>{
+        const point=[Number(el.lat??el.center.lat),Number(el.lon??el.center.lon)];
+        const name=el.tags?.name||el.tags?.brand||"Possible Jan Aushadhi location";
+        const marker=L.marker(point).addTo(map).bindPopup("<strong>"+safe(name)+"</strong><br>"+safe(el.tags?.["addr:full"]||el.tags?.["addr:street"]||"Address not listed")+"<br><small>Not PMBI verified</small>");
+        kendraMarkers.push(marker);
       });
-      const places=response.places||[];
-      places.forEach(place=>{
-        if(!place.location)return;
-        const marker=new maps.Marker({map:googleMap,position:place.location,title:place.displayName?.text||"Possible Jan Aushadhi location"});
-        const info=new maps.InfoWindow({content:"<strong>"+safe(place.displayName?.text||"Possible Jan Aushadhi location")+"</strong><br>"+safe(place.formattedAddress||"")});
-        marker.addListener("click",()=>info.open({anchor:marker,map:googleMap}));
-        googleMarkers.push(marker);
-      });
-      if(places[0]?.location)googleMap.setCenter(places[0].location);
-      renderPlaceResults(places,query);
+      if(elements.length){
+        const group=L.featureGroup(kendraMarkers);
+        map.fitBounds(group.getBounds().pad(0.18),{maxZoom:15});
+      }else{map.setView([lat,lon],13);}
+      renderOsmResults(elements,query);
     }catch(err){
-      out.innerHTML='<div class="empty-state"><h2>Map search unavailable</h2><p>'+safe(err.message||"Google Maps could not complete this search.")+'</p><p>You can still search directly on Google Maps or use the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="'+safe(mapsSearchUrl(query))+'">Search Google Maps ↗</a><br><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
-      setMapStatus("Map search is not connected. Configure the Google Maps browser key to enable the interactive map.");
+      out.innerHTML='<div class="empty-state"><h2>Map search unavailable</h2><p>'+safe(err.message||"OpenStreetMap could not complete this search.")+'</p><p>You can still check the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
+      setMapStatus("Search could not be completed. Public OpenStreetMap services have fair-use limits; please retry later.");
     }
   }
   $("#kendra-form").addEventListener("submit",async e=>{
     e.preventDefault();
     const q=$("#kendra-location").value.trim();
-    if(q) await searchGooglePlaces(q);
+    if(q) await searchOsmPlaces(q);
   });
   // Initial state
   updateCount();renderSavings();
