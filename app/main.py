@@ -9,6 +9,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, String, Text, Float, Boolean, select, or_, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+from urllib.parse import quote
+from urllib.request import Request as URLRequest, urlopen
+from urllib.error import URLError, HTTPError
+import json
 
 ROOT = Path(__file__).resolve().parent.parent
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{(ROOT / 'data' / 'medsetu.db').as_posix()}")
@@ -196,6 +200,52 @@ def list_catalogue_medicines(q: str=Query(default=""), limit: int=Query(default=
 
 def medicine_dict(r):
     return {"medicine_id":r.medicine_id,"display_name":r.display_name,"generic_name":r.generic_name,"composition":r.composition,"strength":r.strength,"dosage_form":r.dosage_form,"route":r.route,"manufacturer":r.manufacturer,"demo_price_inr":r.demo_price_inr,"data_status":r.data_status}
+@app.get("/api/kendra-search")
+def kendra_search(q: str = Query(min_length=2, max_length=120)):
+    """Server-side proxy for free geocoding and OpenStreetMap discovery.
+    This avoids browser CORS restrictions; public services may still rate-limit.
+    """
+    query = q.strip()
+    headers = {"User-Agent": "MedSetu-IDT-Educational-Project/1.0 (location discovery)", "Accept": "application/json"}
+    coords = None
+    errors = []
+    # Nominatim first, Photon as a free fallback.
+    try:
+        url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q=" + quote(query + ", India")
+        req = URLRequest(url, headers=headers)
+        with urlopen(req, timeout=12) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        if data:
+            coords = (float(data[0]["lat"]), float(data[0]["lon"]))
+    except Exception as exc:
+        errors.append("Nominatim: " + type(exc).__name__)
+    if coords is None:
+        try:
+            url = "https://photon.komoot.io/api/?limit=1&lang=en&q=" + quote(query + ", India")
+            req = URLRequest(url, headers=headers)
+            with urlopen(req, timeout=12) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            features = data.get("features") or []
+            if features:
+                lon, lat = features[0]["geometry"]["coordinates"][:2]
+                coords = (float(lat), float(lon))
+        except Exception as exc:
+            errors.append("Photon: " + type(exc).__name__)
+    if coords is None:
+        raise HTTPException(status_code=502, detail="Free location services are temporarily unavailable. Try again later or use the official PMBI locator.")
+    lat, lon = coords
+    overpass_query = '[out:json][timeout:20];(nwr(around:15000,' + str(lat) + ',' + str(lon) + ')["name"~"jan.? aushadhi|janaushadhi|jan aushadhi",i];nwr(around:15000,' + str(lat) + ',' + str(lon) + ')["brand"~"jan.? aushadhi|janaushadhi",i];);out center tags;'
+    overpass_errors = []
+    for endpoint in ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]:
+        try:
+            req = URLRequest(endpoint, data=overpass_query.encode("utf-8"), headers={**headers, "Content-Type": "text/plain;charset=UTF-8"}, method="POST")
+            with urlopen(req, timeout=28) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            return {"location": {"lat": lat, "lon": lon}, "elements": result.get("elements", []), "source": "OpenStreetMap", "verified": False}
+        except Exception as exc:
+            overpass_errors.append(type(exc).__name__)
+    raise HTTPException(status_code=502, detail="Location found, but OpenStreetMap place search is temporarily busy. Please retry or use the official PMBI locator.")
+
 @app.get("/api/kendras")
 @app.get("/kendras")
 @app.get("/api/locator")
