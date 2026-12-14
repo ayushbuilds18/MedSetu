@@ -207,9 +207,9 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
         return {"result":{
             "name":c.display_name,"composition":c.composition,"strength":c.strength,
             "form":c.dosage_form,"manufacturer":c.manufacturer,"brand_price":c.demo_price_inr,
-            "generic_name":cheapest["name"] if cheapest else "No other brand entry listed",
-            "generic_composition":cheapest["composition"] if cheapest else "",
-            "generic_price":cheapest["price"] if cheapest else None,
+            "generic_name":"No verified alternative",
+            "generic_composition":"",
+            "generic_price":None,
             "alternatives":alternatives,
             "verdict":"not_enough_data",
             "reason":"These are illustrative catalogue entries grouped by matching demo composition, strength and dosage form. Brand names, manufacturers and prices are fictional test data, not verified market listings or proof of interchangeability. Confirm the exact product with a registered pharmacist or doctor before any change.",
