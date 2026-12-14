@@ -25,6 +25,15 @@
     window.scrollTo({top:0,behavior:"smooth"});
     if(page==="my-medicines") renderMedicines();
     if(page==="home") renderSavings();
+    if(page==="kendra") {
+      try {
+        initLeafletMap([28.6692,77.4538],11);
+        setMapStatus("Map ready. Enter a city or PIN code to search for nearby Jan Aushadhi mentions.");
+        setTimeout(()=>{ if(leafletMap) leafletMap.invalidateSize(); },180);
+      } catch(err) {
+        setMapStatus("The map library did not load. Check your internet connection, refresh the page, or use the official locator below.");
+      }
+    }
   };
   $$("[data-page]").forEach(el=>el.addEventListener("click",e=>{e.preventDefault();go(el.dataset.page); if(el.dataset.focusUpload==="true") setTimeout(()=>$("#prescription-file").click(),150);}));
   $("#mobile-menu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
@@ -243,4 +252,10 @@
   });
   // Initial state
   updateCount();renderSavings();
+  // Prepare the locator map once the page is opened; Leaflet needs a visible container.
+  try {
+    initLeafletMap([28.6692,77.4538],11);
+  } catch(err) {
+    setMapStatus("Map library did not load. Open Find a Kendra after refreshing, or use the official locator.");
+  }
 })();
