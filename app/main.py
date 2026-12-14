@@ -211,6 +211,10 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
     query=(payload.query or payload.medicine_name or payload.medicine or "").strip()
     if not query: return {"result":{"name":"", "verdict":"not_enough_data", "reason":"Enter a medicine name to search."}}
     q=query.lower()
+
+    verified_match = db.scalar(select(VerifiedMedicine).where(or_(func.lower(VerifiedMedicine.product_name).like(f"%{q}%"),func.lower(VerifiedMedicine.composition).like(f"%{q}%"))).order_by(VerifiedMedicine.source_checked_at.desc()).limit(1))
+    if verified_match:
+        return {"result": {"name": verified_match.product_name, "composition": verified_match.composition, "strength": verified_match.strength, "form": verified_match.dosage_form, "manufacturer": verified_match.manufacturer or "Not listed by source", "brand_price": verified_match.mrp_inr, "generic_name": "No verified comparison record", "generic_composition": "", "generic_price": None, "verdict": "not_enough_data", "reason": "This is a source-documented listed MRP. It does not confirm local stock, the price at a specific shop, or clinical interchangeability. Check the exact pack and consult a registered pharmacist or prescriber before any change.", "confidence": None, "source": verified_match.source_name + " · checked " + verified_match.source_checked_at, "source_url": verified_match.source_url, "pack_size": verified_match.pack_size, "effective_date": verified_match.effective_date, "data_status": "VERIFIED_SOURCE"}}
     legacy=db.scalars(select(LegacyMedicine)).all()
     match=next((r for r in legacy if any(t.strip().lower() in q or q in t.strip().lower() for t in r.search_terms.split("|"))),None)
     if match:
