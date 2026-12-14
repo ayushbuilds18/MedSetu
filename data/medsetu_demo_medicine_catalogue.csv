@@ -1,4 +1,4 @@
-﻿medicine_id,display_name,generic_name,composition,strength,dosage_form,route,manufacturer,demo_price_inr,demo_match_group,data_status
+medicine_id,display_name,generic_name,composition,strength,dosage_form,route,manufacturer,demo_price_inr,demo_match_group,data_status
 MED001,Paracetamol 500 Demo A,Paracetamol,Paracetamol 500 mg,500 mg,Tablet,Oral,Demo Pharma A,10,PARA500,DEMO_ONLY
 MED002,Paracetamol 500 Demo B,Paracetamol,Paracetamol 500 mg,500 mg,Tablet,Oral,Demo Pharma B,12,PARA500,DEMO_ONLY
 MED003,Paracetamol 650 Demo A,Paracetamol,Paracetamol 650 mg,650 mg,Tablet,Oral,Demo Pharma A,18,PARA650,DEMO_ONLY
@@ -31,11 +31,3 @@ MED029,Loratadine 10 Demo A,Loratadine,Loratadine 10 mg,10 mg,Tablet,Oral,Demo P
 MED030,Loratadine 10 Demo B,Loratadine,Loratadine 10 mg,10 mg,Tablet,Oral,Demo Pharma B,18,LORA10,DEMO_ONLY
 MED031,Diclofenac 50 Demo A,Diclofenac,Diclofenac 50 mg,50 mg,Tablet,Oral,Demo Pharma A,21,DICLO50,DEMO_ONLY
 MED032,Diclofenac 50 Demo B,Diclofenac,Diclofenac 50 mg,50 mg,Tablet,Oral,Demo Pharma B,25,DICLO50,DEMO_ONLY
-MED033,Levocetirizine 5 Demo A,Levocetirizine,Levocetirizine 5 mg,5 mg,Tablet,Oral,Demo Pharma A,17,LEVO5,DEMO_ONLY
-MED034,Levocetirizine 5 Demo B,Levocetirizine,Levocetirizine 5 mg,5 mg,Tablet,Oral,Demo Pharma B,20,LEVO5,DEMO_ONLY
-MED035,Omeprazole 20 Demo A,Omeprazole,Omeprazole 20 mg,20 mg,Delayed-release capsule,Oral,Demo Pharma A,19,OMEP20_DR,DEMO_ONLY
-MED036,Omeprazole 20 Demo B,Omeprazole,Omeprazole 20 mg,20 mg,Delayed-release capsule,Oral,Demo Pharma B,22,OMEP20_DR,DEMO_ONLY
-MED037,Salbutamol Inhaler Demo A,Salbutamol,Salbutamol inhalation,Verify delivered dose on label,Metered-dose inhaler,Inhalation,Demo Pharma A,110,SALB_INH,DEMO_ONLY
-MED038,Salbutamol Inhaler Demo B,Salbutamol,Salbutamol inhalation,Verify delivered dose on label,Metered-dose inhaler,Inhalation,Demo Pharma B,125,SALB_INH,DEMO_ONLY
-MED039,Insulin Human Demo A,Human insulin,Human insulin,"Verify type, concentration and device",Injection,Subcutaneous,Demo Pharma A,250,INSULIN_HUMAN,DEMO_ONLY
-MED040,Insulin Human Demo B,Human insulin,Human insulin,"Verify type, concentration and device",Injection,Subcutaneous,Demo Pharma B,275,INSULIN_HUMAN,DEMO_ONLY
