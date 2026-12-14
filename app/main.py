@@ -65,6 +65,23 @@ class Kendra(Base):
     phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
+
+class VerifiedMedicine(Base):
+    __tablename__ = "verified_medicines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_name: Mapped[str] = mapped_column(Text)
+    composition: Mapped[str] = mapped_column(Text)
+    strength: Mapped[str] = mapped_column(Text)
+    dosage_form: Mapped[str] = mapped_column(Text)
+    pack_size: Mapped[str] = mapped_column(Text)
+    manufacturer: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mrp_inr: Mapped[float] = mapped_column(Float)
+    source_name: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    source_checked_at: Mapped[str] = mapped_column(String(30))
+    effective_date: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    source_record_id: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
 engine_kwargs = {"pool_pre_ping": True}
 if DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
@@ -139,6 +156,20 @@ class MedicineInput(BaseModel):
     manufacturer: Optional[str] = None
     demo_price_inr: Optional[float] = Field(default=None, ge=0)
     data_status: str = "DEMO_ONLY"
+class VerifiedMedicineInput(BaseModel):
+    product_name: str = Field(min_length=1, max_length=250)
+    composition: str = Field(min_length=1, max_length=500)
+    strength: str = Field(min_length=1, max_length=100)
+    dosage_form: str = Field(min_length=1, max_length=100)
+    pack_size: str = Field(min_length=1, max_length=100)
+    manufacturer: Optional[str] = None
+    mrp_inr: float = Field(gt=0)
+    source_name: str = Field(min_length=1, max_length=150)
+    source_url: str = Field(min_length=10, max_length=1000)
+    source_checked_at: str = Field(min_length=8, max_length=30)
+    effective_date: Optional[str] = None
+    source_record_id: Optional[str] = None
+
 class KendraInput(BaseModel):
     name: str = Field(min_length=1, max_length=250)
     address: str = Field(min_length=1, max_length=1000)
@@ -228,6 +259,37 @@ def list_catalogue_medicines(q: str=Query(default=""), limit: int=Query(default=
 
 def medicine_dict(r):
     return {"medicine_id":r.medicine_id,"display_name":r.display_name,"generic_name":r.generic_name,"composition":r.composition,"strength":r.strength,"dosage_form":r.dosage_form,"route":r.route,"manufacturer":r.manufacturer,"demo_price_inr":r.demo_price_inr,"data_status":r.data_status}
+
+def verified_medicine_dict(r):
+    return {k:getattr(r,k) for k in ["id","product_name","composition","strength","dosage_form","pack_size","manufacturer","mrp_inr","source_name","source_url","source_checked_at","effective_date","source_record_id"]}
+
+@app.get("/api/verified-medicines")
+def list_verified_medicines(q: str = Query(default="", max_length=150), db: Session = Depends(get_db)):
+    term=f"%{q.strip().lower()}%"
+    stmt=select(VerifiedMedicine)
+    if q.strip():
+        stmt=stmt.where(or_(func.lower(VerifiedMedicine.product_name).like(term),func.lower(VerifiedMedicine.composition).like(term)))
+    rows=db.scalars(stmt.order_by(VerifiedMedicine.product_name).limit(100)).all()
+    return {"count":len(rows),"results":[verified_medicine_dict(r) for r in rows],"notice":"Source-documented catalogue records only. A listing or MRP does not confirm local stock or clinical interchangeability."}
+
+@app.get("/api/admin/verified-medicines")
+def admin_list_verified_medicines(_:str=Depends(require_admin),db:Session=Depends(get_db)):
+    return {"results":[verified_medicine_dict(r) for r in db.scalars(select(VerifiedMedicine).order_by(VerifiedMedicine.product_name)).all()]}
+
+@app.post("/api/admin/verified-medicines")
+def admin_add_verified_medicine(data:VerifiedMedicineInput,_:str=Depends(require_admin),db:Session=Depends(get_db)):
+    url=data.source_url.lower()
+    if not ("janaushadhi.gov.in" in url or "nppa.gov.in" in url or "nppaipdms.gov.in" in url):
+        raise HTTPException(400,"Use an official PMBI/Jan Aushadhi or NPPA source URL. Third-party prices cannot be marked verified in this workflow.")
+    row=VerifiedMedicine(**data.model_dump()); db.add(row); db.commit(); db.refresh(row)
+    return verified_medicine_dict(row)
+
+@app.delete("/api/admin/verified-medicines/{record_id}")
+def admin_delete_verified_medicine(record_id:int,_:str=Depends(require_admin),db:Session=Depends(get_db)):
+    row=db.get(VerifiedMedicine,record_id)
+    if not row: raise HTTPException(404,"Verified medicine record not found")
+    db.delete(row); db.commit(); return {"ok":True}
+
 @app.get("/api/kendra-search")
 def kendra_search(q: str = Query(min_length=2, max_length=120)):
     """Server-side proxy for free geocoding and OpenStreetMap discovery.
