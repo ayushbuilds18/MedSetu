@@ -190,10 +190,4 @@
   });
   // Initial state
   updateCount();renderSavings();
-  // Prepare the locator map once the page is opened; Leaflet needs a visible container.
-  try {
-    initLeafletMap([28.6692,77.4538],11);
-  } catch(err) {
-    setMapStatus("Map library did not load. Open Find a Kendra after refreshing, or use the official locator.");
-  }
 })();
