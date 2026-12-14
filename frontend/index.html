@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="static/styles.css">
 </head>
 <body>
@@ -100,11 +101,11 @@
         <div class="page-title"><div class="eyebrow"><span class="eyebrow-line"></span> LOCAL ACCESS</div><h1>Find a <span>Jan Aushadhi Kendra.</span></h1><p class="lead">Find a store to contact about availability. A listing does not guarantee current stock.</p></div>
         <div class="search-panel kendra-search-panel"><form id="kendra-form" class="search-form"><label class="sr-only" for="kendra-location">City or PIN code</label><div class="search-input-wrap"><span class="input-search-icon">⌖</span><input id="kendra-location" placeholder="Enter city or 6-digit PIN code" required><button type="button" class="clear-input" id="clear-kendra" aria-label="Clear location">×</button></div><button class="btn btn-primary" type="submit">Find stores <span>→</span></button></form><div class="search-foot"><span>ⓘ</span> Confirm the address and medicine stock by phone before travelling.</div></div>
         <div class="kendra-map-card">
-          <div class="map-heading"><div><strong>Nearby Jan Aushadhi search</strong><p>Google Maps results are discovery leads, not verified PMBI listings.</p></div><span class="map-provider">Google Maps</span></div>
-          <div id="google-map" class="google-map" role="region" aria-label="Map of nearby Jan Aushadhi search results"></div>
+          <div class="map-heading"><div><strong>Nearby Jan Aushadhi search</strong><p>OpenStreetMap place data can help discover locations, but does not verify PMBI authorisation.</p></div><span class="map-provider">OpenStreetMap</span></div>
+          <div id="kendra-map" class="leaflet-map" role="region" aria-label="Map of nearby Jan Aushadhi search results"></div>
           <p id="map-status" class="map-status" role="status">Enter a city or PIN code and choose Find stores to search nearby.</p>
         </div>
-        <div class="kendra-options"><div class="option-card"><span class="action-icon teal">⌖</span><div><strong>Search a location</strong><p>Search Google Maps for nearby places mentioning Jan Aushadhi.</p></div></div><div class="option-card"><span class="action-icon blue">↗</span><div><strong>Verify with the official locator</strong><p>Confirm the store identity and details before visiting.</p><a href="https://janaushadhi.gov.in/locate-kendra" target="_blank" rel="noopener noreferrer" class="text-link">Open official Kendra locator ↗</a></div></div></div>
+        <div class="kendra-options"><div class="option-card"><span class="action-icon teal">⌖</span><div><strong>Search a location</strong><p>Search OpenStreetMap data for nearby places mentioning Jan Aushadhi.</p></div></div><div class="option-card"><span class="action-icon blue">↗</span><div><strong>Verify with the official locator</strong><p>Confirm the store identity and details before visiting.</p><a href="https://janaushadhi.gov.in/locate-kendra" target="_blank" rel="noopener noreferrer" class="text-link">Open official Kendra locator ↗</a></div></div></div>
         <div id="kendra-results" class="kendra-results"></div>
         <div class="disclaimer"><span class="disclaimer-symbol">ⓘ</span><p>Store location and inventory may change. Call the Kendra to verify opening hours, stock and price before visiting.</p></div>
       </section>
@@ -132,6 +133,7 @@
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="static/app.js" defer></script>
 </body>
 </html>
