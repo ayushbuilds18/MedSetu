@@ -10,7 +10,7 @@
 .map-heading strong{font:700 13px Manrope,sans-serif;color:var(--ink)}
 .map-heading p{font-size:10px;color:var(--muted);margin:5px 0 0;line-height:1.5}
 .map-provider{font-size:9px;font-weight:700;color:#54716b;background:#eef6f2;padding:7px 9px;border-radius:20px;white-space:nowrap}
-.leaflet-map{height:340px;width:100%;border-radius:11px;background:#edf3f0;overflow:hidden;z-index:0}
+.google-map{display:block;height:340px;width:100%;border:0;border-radius:11px;background:#edf3f0}
 .map-status{font-size:10px;line-height:1.6;color:#788b85;margin:10px 2px 0}
 .map-unverified{display:inline-block;font-size:9px;font-weight:700;color:#8a651d;background:#fff5dd;border-radius:20px;padding:5px 8px;margin:1px 0 7px}
-@media(max-width:760px){.leaflet-map{height:290px}.kendra-map-card{padding:12px}.map-heading{flex-direction:column;gap:8px}}
+@media(max-width:760px){.google-map{height:290px}.kendra-map-card{padding:12px}.map-heading{flex-direction:column;gap:8px}}
