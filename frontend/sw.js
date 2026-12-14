@@ -1,4 +1,4 @@
-const CACHE_NAME = "medsetu-shell-v1";
+const CACHE_NAME = "medsetu-v3";
 const APP_SHELL = [
   "/",
   "/static/styles.css",
