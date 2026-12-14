@@ -284,7 +284,6 @@ def official_source_search(q: str = Query(min_length=1, max_length=150)):
     These government portals are not documented public JSON APIs; never scrape
     hidden endpoints or label a result verified unless its source record is stored.
     """
-    from urllib.parse import urlencode
     term = q.strip()
     return {
         "query": term,
