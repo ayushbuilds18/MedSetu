@@ -213,39 +213,15 @@
   }
   async function searchOsmPlaces(query){
     const out=$("#kendra-results");
-    out.innerHTML='<div class="empty-state"><h2>Finding the location…</h2><p>Looking up '+safe(query)+' and checking OpenStreetMap place data.</p></div>';
+    out.innerHTML='<div class="empty-state"><h2>Finding nearby locations…</h2><p>Using MedSetu server to query free OpenStreetMap services.</p></div>';
     try{
-      // Try Nominatim first, then Photon as a free geocoding fallback.
-      // Public geocoders can temporarily rate-limit or reject requests.
-      let lat=null,lon=null,geocodeError=null;
-      const searchText=query+", India";
-      try {
-        const geocodeUrl="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q="+encodeURIComponent(searchText);
-        const geoResponse=await fetch(geocodeUrl,{headers:{Accept:"application/json"}});
-        if(!geoResponse.ok) throw new Error("Nominatim returned HTTP "+geoResponse.status);
-        const geo=await geoResponse.json();
-        if(geo.length){lat=Number(geo[0].lat);lon=Number(geo[0].lon);}
-      } catch(err) { geocodeError=err; }
-      if(!Number.isFinite(lat)||!Number.isFinite(lon)) {
-        try {
-          const photonUrl="https://photon.komoot.io/api/?limit=1&lang=en&q="+encodeURIComponent(searchText);
-          const photonResponse=await fetch(photonUrl,{headers:{Accept:"application/json"}});
-          if(!photonResponse.ok) throw new Error("Photon returned HTTP "+photonResponse.status);
-          const photon=await photonResponse.json();
-          const coords=photon.features?.[0]?.geometry?.coordinates;
-          if(coords&&coords.length>=2){lon=Number(coords[0]);lat=Number(coords[1]);}
-        } catch(err) { geocodeError=err; }
-      }
-      if(!Number.isFinite(lat)||!Number.isFinite(lon)) {
-        throw new Error("Both free location services are temporarily unavailable. Please retry in a minute, or use the official PMBI locator.");
-      }
+      const response=await fetch("/api/kendra-search?q="+encodeURIComponent(query),{headers:{Accept:"application/json"}});
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.detail||"Location search is temporarily unavailable.");
+      const lat=Number(data.location?.lat),lon=Number(data.location?.lon);
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)) throw new Error("The location service returned invalid coordinates.");
       const map=initLeafletMap([lat,lon],13);
       clearKendraMarkers();
-      setMapStatus("Location found. Searching OpenStreetMap for nearby Kendra mentions…");
-      const overpassQuery='[out:json][timeout:20];(nwr(around:15000,'+lat+','+lon+')["name"~"jan.? aushadhi|janaushadhi|jan aushadhi",i];nwr(around:15000,'+lat+','+lon+')["brand"~"jan.? aushadhi|janaushadhi",i];);out center tags;';
-      const response=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:overpassQuery});
-      if(!response.ok)throw new Error("OpenStreetMap place search is busy. Please wait a little and try again.");
-      const data=await response.json();
       const elements=(data.elements||[]).filter(el=>Number.isFinite(Number(el.lat??el.center?.lat))&&Number.isFinite(Number(el.lon??el.center?.lon)));
       elements.forEach(el=>{
         const point=[Number(el.lat??el.center.lat),Number(el.lon??el.center.lon)];
@@ -253,14 +229,13 @@
         const marker=L.marker(point).addTo(map).bindPopup("<strong>"+safe(name)+"</strong><br>"+safe(el.tags?.["addr:full"]||el.tags?.["addr:street"]||"Address not listed")+"<br><small>Not PMBI verified</small>");
         kendraMarkers.push(marker);
       });
-      if(elements.length){
-        const group=L.featureGroup(kendraMarkers);
-        map.fitBounds(group.getBounds().pad(0.18),{maxZoom:15});
-      }else{map.setView([lat,lon],13);}
+      if(elements.length){const group=L.featureGroup(kendraMarkers);map.fitBounds(group.getBounds().pad(0.18),{maxZoom:15});}
+      else map.setView([lat,lon],13);
       renderOsmResults(elements,query);
+      setTimeout(()=>map.invalidateSize(),150);
     }catch(err){
-      out.innerHTML='<div class="empty-state"><h2>Map search unavailable</h2><p>'+safe(err.message||"OpenStreetMap could not complete this search.")+'</p><p>You can still check the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
-      setMapStatus("Search could not be completed. Public OpenStreetMap services have fair-use limits; please retry later.");
+      out.innerHTML='<div class="empty-state"><h2>Map search unavailable</h2><p>'+safe(err.message||"MedSetu could not complete this search.")+'</p><p>You can still check the official Jan Aushadhi locator.</p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://janaushadhi.gov.in/locate-kendra">Open official locator ↗</a></div>';
+      setMapStatus("Search could not be completed. Please retry later or use the official locator.");
     }
   }
   $("#kendra-form").addEventListener("submit",async e=>{
