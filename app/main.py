@@ -278,6 +278,35 @@ def list_verified_medicines(q: str = Query(default="", max_length=150), db: Sess
     rows=db.scalars(stmt.order_by(VerifiedMedicine.product_name).limit(100)).all()
     return {"count":len(rows),"results":[verified_medicine_dict(r) for r in rows],"notice":"Source-documented catalogue records only. A listing or MRP does not confirm local stock or clinical interchangeability."}
 
+@app.get("/api/source-search")
+def official_source_search(q: str = Query(min_length=1, max_length=150)):
+    """Return official PMBI and NPPA lookup pages for manual source verification.
+    These government portals are not documented public JSON APIs; never scrape
+    hidden endpoints or label a result verified unless its source record is stored.
+    """
+    from urllib.parse import urlencode
+    term = q.strip()
+    return {
+        "query": term,
+        "sources": [
+            {
+                "name": "PMBI — Product & MRP List",
+                "url": "https://janaushadhi.gov.in/product-portfolio/product-view-list",
+                "purpose": "Check Jan Aushadhi product name, drug code, strength, dosage form, pack size and listed MRP.",
+                "lookup_mode": "Official product list / downloadable CSV or PDF"
+            },
+            {
+                "name": "NPPA — Pharma Sahi Daam",
+                "url": "https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine",
+                "purpose": "Search brand or formulation and inspect market/MRP details and other listed brands.",
+                "lookup_mode": "Official interactive search portal"
+            }
+        ],
+        "search_term": term,
+        "notice": "PMBI and NPPA expose official search/download portals; a documented public JSON API has not been confirmed. These links do not represent a live API result. Add a record to the verified catalogue only after checking the official source and exact formulation/pack."
+    }
+
+
 @app.get("/api/admin/verified-medicines")
 def admin_list_verified_medicines(_:str=Depends(require_admin),db:Session=Depends(get_db)):
     return {"results":[verified_medicine_dict(r) for r in db.scalars(select(VerifiedMedicine).order_by(VerifiedMedicine.product_name)).all()]}
