@@ -168,11 +168,6 @@ def health(): return {"status":"ok", "database":"connected", "database_type":"po
 @app.get("/api/info")
 def api_info(): return {"name":"MedSetu API", "status":"running", "docs":"/docs", "notice":"Educational prototype. MedSetu informs; it never prescribes."}
 
-@app.get("/api/config")
-def public_config():
-    # Browser keys are public; restrict by HTTP referrer and enabled APIs in Google Cloud.
-    return {"google_maps_browser_key": os.getenv("GOOGLE_MAPS_BROWSER_KEY", "")}
-
 @app.post("/api/compare")
 @app.post("/compare")
 @app.post("/api/search")
