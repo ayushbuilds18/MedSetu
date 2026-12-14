@@ -209,16 +209,19 @@ def kendra_search(q: str = Query(min_length=2, max_length=120)):
     headers = {"User-Agent": "MedSetu-IDT-Educational-Project/1.0 (location discovery)", "Accept": "application/json"}
     coords = None
     errors = []
-    # Nominatim first, Photon as a free fallback.
+    # Open-Meteo is an independent free geocoder (non-commercial use, no API key).
     try:
-        url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q=" + quote(query + ", India")
+        url = "https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=" + quote(query)
         req = URLRequest(url, headers=headers)
         with urlopen(req, timeout=12) as response:
             data = json.loads(response.read().decode("utf-8"))
-        if data:
-            coords = (float(data[0]["lat"]), float(data[0]["lon"]))
+        matches = [x for x in (data.get("results") or []) if (x.get("country_code") or "").upper() == "IN"]
+        if matches:
+            best = next((x for x in matches if "admin1" in x and ("Uttar Pradesh" in x.get("admin1","") or "Delhi" in x.get("admin1",""))), matches[0])
+            coords = (float(best["latitude"]), float(best["longitude"]))
     except Exception as exc:
-        errors.append("Nominatim: " + type(exc).__name__)
+        errors.append("Open-Meteo: " + type(exc).__name__)
+    # Independent fallbacks if Open-Meteo has no match or is unavailable.
     if coords is None:
         try:
             url = "https://photon.komoot.io/api/?limit=1&lang=en&q=" + quote(query + ", India")
@@ -227,10 +230,22 @@ def kendra_search(q: str = Query(min_length=2, max_length=120)):
                 data = json.loads(response.read().decode("utf-8"))
             features = data.get("features") or []
             if features:
-                lon, lat = features[0]["geometry"]["coordinates"][:2]
-                coords = (float(lat), float(lon))
+                props = features[0].get("properties") or {}
+                if (props.get("countrycode") or "").upper() in ("IN", ""):
+                    lon, lat = features[0]["geometry"]["coordinates"][:2]
+                    coords = (float(lat), float(lon))
         except Exception as exc:
             errors.append("Photon: " + type(exc).__name__)
+    if coords is None:
+        try:
+            url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q=" + quote(query + ", India")
+            req = URLRequest(url, headers=headers)
+            with urlopen(req, timeout=12) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if data:
+                coords = (float(data[0]["lat"]), float(data[0]["lon"]))
+        except Exception as exc:
+            errors.append("Nominatim: " + type(exc).__name__)
     if coords is None:
         raise HTTPException(status_code=502, detail="Free location services are temporarily unavailable. Try again later or use the official PMBI locator.")
     lat, lon = coords
