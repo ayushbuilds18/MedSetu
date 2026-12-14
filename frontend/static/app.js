@@ -215,12 +215,30 @@
     const out=$("#kendra-results");
     out.innerHTML='<div class="empty-state"><h2>Finding the location…</h2><p>Looking up '+safe(query)+' and checking OpenStreetMap place data.</p></div>';
     try{
-      const geocodeUrl="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q="+encodeURIComponent(query+", India");
-      const geoResponse=await fetch(geocodeUrl,{headers:{Accept:"application/json"}});
-      if(!geoResponse.ok)throw new Error("Location search is temporarily unavailable. Please try again later.");
-      const geo=await geoResponse.json();
-      if(!geo.length)throw new Error("We could not locate that city or PIN code. Try a more specific location.");
-      const lat=Number(geo[0].lat),lon=Number(geo[0].lon);
+      // Try Nominatim first, then Photon as a free geocoding fallback.
+      // Public geocoders can temporarily rate-limit or reject requests.
+      let lat=null,lon=null,geocodeError=null;
+      const searchText=query+", India";
+      try {
+        const geocodeUrl="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=India&q="+encodeURIComponent(searchText);
+        const geoResponse=await fetch(geocodeUrl,{headers:{Accept:"application/json"}});
+        if(!geoResponse.ok) throw new Error("Nominatim returned HTTP "+geoResponse.status);
+        const geo=await geoResponse.json();
+        if(geo.length){lat=Number(geo[0].lat);lon=Number(geo[0].lon);}
+      } catch(err) { geocodeError=err; }
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)) {
+        try {
+          const photonUrl="https://photon.komoot.io/api/?limit=1&lang=en&q="+encodeURIComponent(searchText);
+          const photonResponse=await fetch(photonUrl,{headers:{Accept:"application/json"}});
+          if(!photonResponse.ok) throw new Error("Photon returned HTTP "+photonResponse.status);
+          const photon=await photonResponse.json();
+          const coords=photon.features?.[0]?.geometry?.coordinates;
+          if(coords&&coords.length>=2){lon=Number(coords[0]);lat=Number(coords[1]);}
+        } catch(err) { geocodeError=err; }
+      }
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)) {
+        throw new Error("Both free location services are temporarily unavailable. Please retry in a minute, or use the official PMBI locator.");
+      }
       const map=initLeafletMap([lat,lon],13);
       clearKendraMarkers();
       setMapStatus("Location found. Searching OpenStreetMap for nearby Kendra mentions…");
