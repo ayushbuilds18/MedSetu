@@ -188,7 +188,35 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
         return {"result":d}
     c=db.scalar(select(CatalogueMedicine).where(or_(func.lower(CatalogueMedicine.display_name).like(f"%{q}%"),func.lower(CatalogueMedicine.generic_name).like(f"%{q}%"),func.lower(CatalogueMedicine.composition).like(f"%{q}%"),func.lower(CatalogueMedicine.medicine_id)==q)).limit(1))
     if c:
-        return {"result":{"name":c.display_name,"composition":c.composition,"strength":c.strength,"form":c.dosage_form,"manufacturer":c.manufacturer,"brand_price":c.demo_price_inr,"generic_name":"No verified alternative in this catalogue","generic_composition":"","generic_price":None,"verdict":"not_enough_data","reason":"Illustrative catalogue listing only. Price and manufacturer are demo values; no clinically interchangeable alternative has been verified. Ask a registered pharmacist or doctor before any change.","confidence":None,"source":"MedSetu bundled demo catalogue — fictional test data, not live market data","data_status":c.data_status,"route":c.route}}
+        siblings = db.scalars(
+            select(CatalogueMedicine).where(
+                CatalogueMedicine.demo_match_group == c.demo_match_group,
+                CatalogueMedicine.medicine_id != c.medicine_id
+            ).order_by(CatalogueMedicine.demo_price_inr.asc())
+        ).all() if c.demo_match_group else []
+        alternatives = [{
+            "name": row.display_name,
+            "manufacturer": row.manufacturer,
+            "price": row.demo_price_inr,
+            "composition": row.composition,
+            "strength": row.strength,
+            "form": row.dosage_form,
+            "data_status": row.data_status
+        } for row in siblings]
+        cheapest = alternatives[0] if alternatives else None
+        return {"result":{
+            "name":c.display_name,"composition":c.composition,"strength":c.strength,
+            "form":c.dosage_form,"manufacturer":c.manufacturer,"brand_price":c.demo_price_inr,
+            "generic_name":cheapest["name"] if cheapest else "No other brand entry listed",
+            "generic_composition":cheapest["composition"] if cheapest else "",
+            "generic_price":cheapest["price"] if cheapest else None,
+            "alternatives":alternatives,
+            "verdict":"not_enough_data",
+            "reason":"These are illustrative catalogue entries grouped by matching demo composition, strength and dosage form. Brand names, manufacturers and prices are fictional test data, not verified market listings or proof of interchangeability. Confirm the exact product with a registered pharmacist or doctor before any change.",
+            "confidence":None,
+            "source":"MedSetu bundled demo catalogue — fictional test data, not live market data",
+            "data_status":c.data_status,"route":c.route
+        }}
     return {"result":{"name":query,"composition":"Not available in the local prototype dataset","brand_price":None,"generic_name":"No verified equivalent found","generic_price":None,"verdict":"not_enough_data","reason":"No reliable match exists in this prototype dataset. Do not infer equivalence from a similar name. Ask a pharmacist or doctor.","confidence":0,"source":"No matching local record"}}
 
 @app.get("/api/medicines")
