@@ -187,7 +187,6 @@
       });
       await window.google.maps.importLibrary("maps");
       await window.google.maps.importLibrary("places");
-      await window.google.maps.importLibrary("geocoding");
       return window.google.maps;
     })();
     return googleMapsPromise;
@@ -216,8 +215,7 @@
     try{
       const maps=await loadGoogleMaps();
       const {Place}=await maps.importLibrary("places");
-      const {Geocoder}=await maps.importLibrary("geocoding");
-      const geocoder=new Geocoder();
+      const geocoder=new maps.Geocoder();
       const geocoded=await geocoder.geocode({address:query+", India"});
       if(!geocoded.results?.length) throw new Error("We could not locate that city or PIN code. Try a more specific location.");
       const center=geocoded.results[0].geometry.location;
@@ -228,6 +226,8 @@
         textQuery:"Jan Aushadhi Kendra near "+query+", India",
         fields:["displayName","formattedAddress","location","rating","googleMapsURI","businessStatus"],
         maxResultCount:20,
+        region:"IN",
+        language:"en",
         locationBias:{circle:{center:{lat:center.lat(),lng:center.lng()},radius:15000}}
       });
       const places=response.places||[];
