@@ -330,7 +330,8 @@ def _mcp_exchange(method, params=None, session_id=None, notification=False):
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
-        "User-Agent": "MedSetu/1.0 (educational medicine price comparison)"
+        "User-Agent": "MedSetu/1.0 (educational medicine price comparison)",
+        "MCP-Protocol-Version": "2025-03-26"
     }
     if session_id:
         headers["Mcp-Session-Id"] = session_id
