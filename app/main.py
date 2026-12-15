@@ -353,6 +353,16 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
         p_tokens=norm_tokens(pmbi_match.generic_name)
         p_strength=set(re.findall(r"\d+(?:\.\d+)?\s?(?:mg|mcg|g|ml|iu|%)",pmbi_match.generic_name.lower()))
         p_form=next((x for x in ["tablet","capsule","injection","syrup","suspension","cream","ointment","gel","drops"] if x in pmbi_match.generic_name.lower()),"")
+        def pack_measure(value):
+            text=(value or "").lower().replace("’","'")
+            match=re.search(r"(\d+(?:\.\d+)?)\s*(?:'s|tablets?|tabs?|capsules?|caps?)",text)
+            if match: return float(match.group(1)),"count"
+            match=re.search(r"(\d+(?:\.\d+)?)\s*(ml|millilitres?|milliliters?)",text)
+            if match: return float(match.group(1)),"ml"
+            match=re.search(r"(\d+(?:\.\d+)?)\s*(g|gm|grams?)",text)
+            if match: return float(match.group(1)),"g"
+            return None,None
+        p_units,p_basis=pack_measure(pmbi_match.unit_size)
         brand_matches=[]
         for brand in db.scalars(select(VerifiedMedicine)).all():
             b_tokens=norm_tokens(brand.composition+" "+brand.strength)
@@ -361,8 +371,14 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
             score=len(p_tokens & b_tokens)/max(1,len(p_tokens | b_tokens))
             form_ok=(not p_form or p_form in b_form or (p_form=="tablet" and "tab" in b_form) or (p_form=="capsule" and "cap" in b_form))
             if score>=0.70 and p_strength and p_strength==b_strength and form_ok:
+                b_units,b_basis=pack_measure(brand.pack_size)
+                same_basis=p_units is not None and b_units is not None and p_basis==b_basis
+                p_per_unit=round(pmbi_match.mrp_inr/p_units,4) if p_units else None
+                b_per_unit=round(brand.mrp_inr/b_units,4) if same_basis else None
+                saving=round(b_per_unit-p_per_unit,4) if same_basis else None
                 brand_matches.append({"name":brand.product_name,"manufacturer":brand.manufacturer,"price":brand.mrp_inr,
-                    "composition":brand.composition,"strength":brand.strength,"form":brand.dosage_form,
+                    "pack_mrp":brand.mrp_inr,"per_unit_price":b_per_unit,"pmbi_per_unit_price":p_per_unit if same_basis else None,
+                    "saving_per_unit":saving,"composition":brand.composition,"strength":brand.strength,"form":brand.dosage_form,
                     "pack_size":brand.pack_size,"source":brand.source_name,"source_url":brand.source_url,
                     "source_checked_at":brand.source_checked_at,"data_status":"NPPA_SOURCE_REVIEW_REQUIRED"})
         return {"result":{
