@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import datetime
 import csv, hashlib, hmac, io, os, secrets, time
 from typing import Optional
 
@@ -175,14 +176,21 @@ def init_db():
                     code = (item.get("PMBI Drug Code") or "").strip()
                     form_key = (item.get("Distinct formulation key") or "").strip()
                     key = f"{code}:{form_key}"
-                    if not code or db.get(ComparisonCandidate, key):
+                    if not code:
                         continue
                     def num(field):
                         value = (item.get(field) or "").strip()
                         try: return float(value) if value else None
                         except ValueError: return None
-                    db.add(ComparisonCandidate(
-                        record_key=key,
+                    def source_date(field):
+                        value = (item.get(field) or "").strip()
+                        for fmt in ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d-%m-%Y"):
+                            try:
+                                return datetime.strptime(value, fmt).date().isoformat()
+                            except ValueError:
+                                pass
+                        return "Not independently dated"
+                    values = dict(
                         generic_formulation=item.get("Generic formulation",""),
                         pmbi_drug_code=code,
                         pmbi_product_name=item.get("PMBI exact product name (uploaded CSV)",""),
@@ -196,18 +204,24 @@ def init_db():
                         brand_pack_size=item.get("Brand pack size (units)",""),
                         brand_mrp=num("Brand MRP (INR)") or 0,
                         brand_per_unit_mrp=num("Brand MRP per unit (INR)") or 0,
-                        brand_mrp_date=item.get("Brand MRP date",""),
+                        brand_mrp_date=source_date("Brand MRP date"),
                         brand_price_source=item.get("Brand price source",""),
                         source_url=item.get("Source URL",""),
                         pmbi_research_mrp=num("PMBI MRP shown by research source (INR)"),
-                        pmbi_research_date=item.get("PMBI source date shown",""),
+                        pmbi_research_date=source_date("PMBI source date shown"),
                         verification_status=item.get("Match / verification status",""),
                         clinical_note=item.get("Clinical note",""),
                         pmbi_file_supplied_date=item.get("PMBI file supplied date",""),
                         formulation_key=form_key,
                         source_type=item.get("Source type",""),
                         confidence_level=item.get("Confidence level","")
-                    ))
+                    )
+                    existing = db.get(ComparisonCandidate, key)
+                    if existing:
+                        for field, value in values.items():
+                            setattr(existing, field, value)
+                    else:
+                        db.add(ComparisonCandidate(record_key=key, **values))
         # No Kendra rows are preloaded. The supplied source PDF contained only
         # the heading "List of Kendra" and no names, addresses, PIN codes or phones.
         # Do not invent listings; add verified records through the admin dashboard.
@@ -332,7 +346,7 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
             "brand_per_unit_mrp": candidate.brand_per_unit_mrp,
             "brand_mrp_date": candidate.brand_mrp_date,
             "pmbi_research_mrp": candidate.pmbi_research_mrp,
-            "pmbi_research_date": candidate.pmbi_research_date,
+            "pmbi_research_date": candidate.pmbi_research_date or "Not independently dated",
             "verification_status": candidate.verification_status,
             "clinical_note": candidate.clinical_note,
             "brand_price_source": candidate.brand_price_source,
