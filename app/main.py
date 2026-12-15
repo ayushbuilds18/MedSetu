@@ -1,5 +1,5 @@
 from pathlib import Path
-import csv, hashlib, hmac, os, secrets, time
+import csv, hashlib, hmac, io, os, secrets, time
 from typing import Optional
 
 from fastapi import FastAPI, UploadFile, File, Query, HTTPException, Request, Depends
@@ -82,6 +82,16 @@ class VerifiedMedicine(Base):
     effective_date: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     source_record_id: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+
+class PMBIProduct(Base):
+    __tablename__ = "pmbi_products"
+    drug_code: Mapped[str] = mapped_column(String(40), primary_key=True)
+    generic_name: Mapped[str] = mapped_column(Text)
+    unit_size: Mapped[str] = mapped_column(String(100))
+    mrp_inr: Mapped[float] = mapped_column(Float)
+    group_name: Mapped[str] = mapped_column(Text)
+    source_file: Mapped[str] = mapped_column(String(200), default="PMBI Product List")
+    imported_at: Mapped[str] = mapped_column(String(40))
 
 class ComparisonCandidate(Base):
     __tablename__ = "comparison_candidates"
@@ -418,6 +428,102 @@ def official_source_search(q: str = Query(min_length=1, max_length=150)):
         "notice": "PMBI and NPPA expose official search/download portals; a documented public JSON API has not been confirmed. These links do not represent a live API result. Add a record to the verified catalogue only after checking the official source and exact formulation/pack."
     }
 
+
+def pmbi_product_dict(row):
+    return {"drug_code":row.drug_code,"generic_name":row.generic_name,"unit_size":row.unit_size,
+            "mrp_inr":row.mrp_inr,"group_name":row.group_name,"source_file":row.source_file,
+            "imported_at":row.imported_at,"price_basis":"PMBI listed pack MRP"}
+
+@app.post("/api/admin/import-pmbi")
+def admin_import_pmbi(file: UploadFile = File(...), _:str=Depends(require_admin), db:Session=Depends(get_db)):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(400,"Upload the official PMBI CSV file.")
+    raw=file.file.read()
+    if len(raw)>5*1024*1024:
+        raise HTTPException(413,"CSV must be smaller than 5 MB.")
+    try:
+        content=raw.decode("utf-8-sig")
+        reader=csv.DictReader(io.StringIO(content))
+        required={"Drug Code","Generic Name","Unit Size","MRP","Group Name"}
+        if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+            raise HTTPException(400,"CSV columns do not match the expected PMBI product list.")
+        imported=0
+        source_file=file.filename[:200]
+        stamp=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
+        for item in reader:
+            code=(item.get("Drug Code") or "").strip()
+            name=(item.get("Generic Name") or "").strip()
+            if not code or not name: continue
+            try: mrp=float((item.get("MRP") or "").replace(",","").strip())
+            except ValueError: continue
+            if mrp<=0: continue
+            row=db.get(PMBIProduct,code)
+            if row is None:
+                row=PMBIProduct(drug_code=code,generic_name=name,unit_size=(item.get("Unit Size") or "").strip(),
+                    mrp_inr=mrp,group_name=(item.get("Group Name") or "").strip(),source_file=source_file,imported_at=stamp)
+                db.add(row)
+            else:
+                row.generic_name=name; row.unit_size=(item.get("Unit Size") or "").strip()
+                row.mrp_inr=mrp; row.group_name=(item.get("Group Name") or "").strip()
+                row.source_file=source_file; row.imported_at=stamp
+            imported+=1
+        db.commit()
+        total=db.scalar(select(func.count()).select_from(PMBIProduct)) or 0
+        return {"ok":True,"imported_rows":imported,"total_pmbi_products":total,"source_file":source_file,
+                "imported_at":stamp,"notice":"PMBI catalogue records and listed pack MRPs imported. This does not include stock availability or branded alternatives."}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(400,"Could not read PMBI CSV: "+type(exc).__name__)
+
+@app.get("/api/pmbi-products")
+def list_pmbi_products(q:str=Query(default="",max_length=150),group:str=Query(default="",max_length=150),
+                       limit:int=Query(default=50,ge=1,le=200),offset:int=Query(default=0,ge=0),db:Session=Depends(get_db)):
+    stmt=select(PMBIProduct)
+    if q.strip():
+        term="%"+q.strip().lower()+"%"
+        stmt=stmt.where(or_(func.lower(PMBIProduct.generic_name).like(term),func.lower(PMBIProduct.drug_code).like(term)))
+    if group.strip():
+        stmt=stmt.where(func.lower(PMBIProduct.group_name).like("%"+group.strip().lower()+"%"))
+    total=db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows=db.scalars(stmt.order_by(PMBIProduct.generic_name).offset(offset).limit(limit)).all()
+    return {"count":total,"offset":offset,"limit":limit,"results":[pmbi_product_dict(x) for x in rows],
+            "source":"PMBI product list supplied by project owner","notice":"Listed PMBI MRP only; confirm current catalogue and pack label. Does not prove stock at a Kendra."}
+
+@app.get("/api/pmbi-products/{drug_code}/nppa-lookup")
+def pmbi_nppa_lookup(drug_code:str,db:Session=Depends(get_db)):
+    row=db.get(PMBIProduct,drug_code)
+    if not row: raise HTTPException(404,"PMBI drug code not found.")
+    return {"pmbi_product":pmbi_product_dict(row),
+            "nppa_portal_url":"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine",
+            "search_instructions":"Open Medicine Price → Formulation, enter the generic formulation, select the suggestion, then narrow by strength/dosage and search. Record only matching brand composition, strength, dosage form, pack size, manufacturer, MRP and effective/source date.",
+            "matching_policy":"A brand match is not confirmed until composition, strength, dosage form/release type and pack basis are checked against the official NPPA result."}
+
+@app.get("/api/pmbi-products/{drug_code}/brand-matches")
+def pmbi_brand_matches(drug_code:str,db:Session=Depends(get_db)):
+    row=db.get(PMBIProduct,drug_code)
+    if not row: raise HTTPException(404,"PMBI drug code not found.")
+    import re
+    def tokens(value):
+        words=set(re.findall(r"[a-z0-9]+", (value or "").lower()))
+        return words-{"tablet","tablets","capsule","capsules","ip","usp","bp","oral","injection","injections","syrup"}
+    p_tokens=tokens(row.generic_name)
+    candidates=[]
+    for brand in db.scalars(select(VerifiedMedicine)).all():
+        b_tokens=tokens(brand.composition+" "+brand.strength)
+        common=p_tokens & b_tokens
+        score=(len(common)/max(1,len(p_tokens|b_tokens)))
+        strength_ok=bool(set(re.findall(r"\d+(?:\.\d+)?\s?(?:mg|mcg|g|ml|iu|%)",row.generic_name.lower())) &
+                         set(re.findall(r"\d+(?:\.\d+)?\s?(?:mg|mcg|g|ml|iu|%)",(brand.composition+" "+brand.strength).lower())))
+        if score>=0.55 and strength_ok:
+            candidates.append({"product_name":brand.product_name,"composition":brand.composition,"strength":brand.strength,
+                "dosage_form":brand.dosage_form,"pack_size":brand.pack_size,"manufacturer":brand.manufacturer,
+                "mrp_inr":brand.mrp_inr,"source_name":brand.source_name,"source_url":brand.source_url,
+                "source_checked_at":brand.source_checked_at,"match_score":round(score,2),"match_status":"POTENTIAL_MATCH_REVIEW_REQUIRED"})
+    candidates.sort(key=lambda x:x["match_score"],reverse=True)
+    return {"pmbi_product":pmbi_product_dict(row),"count":len(candidates),"matches":candidates,
+            "notice":"Text similarity is only a shortlist. A pharmacist/reviewer must confirm exact composition, strength, dosage form/release and pack basis. No automatic clinical-equivalence claim."}
 
 @app.get("/api/admin/verified-medicines")
 def admin_list_verified_medicines(_:str=Depends(require_admin),db:Session=Depends(get_db)):
