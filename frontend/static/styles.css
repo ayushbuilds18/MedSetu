@@ -46,3 +46,216 @@
 .result-box{border-radius:14px;transition:box-shadow .2s,border-color .2s}
 .result-box:hover{border-color:#d5e7df;box-shadow:0 6px 18px rgba(21,68,63,.045)}
 @media(max-width:640px){.brand-price-panel{padding:16px;margin:15px 0}.brand-price-grid{grid-template-columns:1fr}.brand-panel-heading h3{font-size:16px}.result-body{padding:14px}.result-grid{grid-template-columns:1fr}.result-head{padding:17px;flex-direction:column}.brand-price-card{padding:14px}}
+
+
+/* MedSetu visual refresh — warm, polished and mobile-first */
+:root{
+  --ink:#153b3a;--muted:#718783;--teal:#087f73;--teal-dark:#06645d;
+  --mint:#e9f7f1;--paper:#f5f9f7;--line:#e2ece7;
+  --shadow:0 18px 48px rgba(20,66,57,.075)
+}
+body{
+  background:
+    radial-gradient(ellipse at 78% 0%,rgba(188,231,215,.24),transparent 34rem),
+    linear-gradient(180deg,#f7fbf9 0%,#f4f8f6 100%);
+  color:var(--ink)
+}
+.sidebar{
+  background:rgba(255,255,255,.94);
+  backdrop-filter:blur(18px);
+  box-shadow:8px 0 35px rgba(30,72,61,.025)
+}
+.brand-mark{
+  background:linear-gradient(145deg,#0a8c7d,#075f5b);
+  box-shadow:0 8px 18px rgba(8,127,115,.22)
+}
+.brand strong{letter-spacing:-1px}
+.nav-item{border:1px solid transparent;transition:all .22s ease}
+.nav-item.active{
+  background:linear-gradient(100deg,#e7f6ef,#f2faf6);
+  border-color:#dcefe6;
+  box-shadow:inset 3px 0 0 #168d76
+}
+.main-area{max-width:1680px}
+.topbar{
+  position:sticky;top:0;z-index:12;
+  background:rgba(247,251,249,.84);
+  backdrop-filter:blur(16px);
+  border-bottom-color:rgba(220,234,227,.8)
+}
+.privacy-pill{box-shadow:0 3px 12px rgba(20,66,57,.035)}
+.page{padding-top:39px}
+.welcome-row{
+  position:relative;overflow:hidden;isolation:isolate;
+  min-height:195px;padding:30px 34px;margin:0 0 24px;
+  border:1px solid #dcefe6;border-radius:24px;
+  background:linear-gradient(112deg,#f0faf5 0%,#f8fcfa 52%,#e8f5f2 100%);
+  box-shadow:0 15px 42px rgba(28,89,69,.055)
+}
+.welcome-row:before{
+  content:"";position:absolute;z-index:-1;width:310px;height:310px;
+  right:80px;top:-190px;border-radius:50%;
+  background:radial-gradient(circle,rgba(117,194,165,.22),transparent 68%)
+}
+.welcome-row:after{
+  content:"";position:absolute;z-index:-1;width:170px;height:170px;
+  right:245px;bottom:-125px;border:1px solid rgba(62,151,121,.14);border-radius:50%
+}
+.welcome-row h1{font-size:clamp(31px,3.5vw,45px);letter-spacing:-2px;line-height:1.13}
+.welcome-row .lead{font-size:13px;max-width:510px}
+.welcome-art{transform:scale(1.08);margin-right:25px}
+.art-circle{
+  background:linear-gradient(145deg,#d5eee2,#e8f5ed);
+  box-shadow:0 14px 30px rgba(39,126,95,.12);
+  color:#087d70
+}
+.art-circle:after{border-color:rgba(12,118,110,.2)}
+.art-pill{box-shadow:0 6px 16px rgba(77,133,111,.18)}
+.search-panel{
+  border-color:#e1eee8;border-radius:20px;padding:25px 27px;
+  box-shadow:0 13px 36px rgba(23,75,61,.055);
+  transition:box-shadow .25s,border-color .25s
+}
+.search-panel:focus-within{border-color:#c5e5d7;box-shadow:0 17px 42px rgba(23,100,77,.085)}
+.panel-heading{margin-bottom:19px}
+.heading-icon{
+  background:linear-gradient(145deg,#e1f5eb,#edf8f4);
+  box-shadow:inset 0 0 0 1px #d9eee4
+}
+.search-input-wrap{
+  border-radius:13px;background:#fbfefc;
+  border-color:#dceae4;min-height:51px
+}
+.search-input-wrap input{font-size:13px}
+.search-input-wrap:focus-within{border-color:#69b8a0;box-shadow:0 0 0 4px rgba(78,171,139,.12)}
+.btn{border-radius:12px;min-height:47px;transition:all .2s ease}
+.btn-primary{
+  background:linear-gradient(135deg,#0a8979,#087166);
+  box-shadow:0 7px 16px rgba(8,127,115,.18)
+}
+.btn-primary:hover{
+  background:linear-gradient(135deg,#08776b,#065d57);
+  box-shadow:0 10px 22px rgba(8,127,115,.24);transform:translateY(-1px)
+}
+.btn-outline{border-color:#d5e7df;background:#fff}
+.chip{padding:8px 13px;background:#f8fcfa;transition:all .18s}
+.chip:hover{transform:translateY(-1px);box-shadow:0 5px 12px rgba(30,94,72,.07)}
+.section-heading h2{font-size:18px;letter-spacing:-.6px}
+.action-card{
+  border-radius:16px;padding:19px;
+  box-shadow:0 4px 14px rgba(23,75,61,.025);
+  transition:all .22s ease
+}
+.action-card:hover{
+  border-color:#b6ddce;box-shadow:0 13px 26px rgba(23,75,61,.075);
+  transform:translateY(-3px)
+}
+.action-icon{width:43px;height:43px;border-radius:14px}
+.info-card{border-radius:17px;box-shadow:0 5px 18px rgba(23,75,61,.025)}
+.safety-card{background:linear-gradient(120deg,#edf8f2,#f7fbf8)}
+.result-shell{
+  border:1px solid #dfebe5;border-radius:20px;
+  box-shadow:0 18px 48px rgba(20,66,57,.075)
+}
+.result-head{
+  padding:24px 26px;
+  background:linear-gradient(105deg,#f1faf5,#fbfdfc 65%,#f1f8f6);
+  border-bottom:1px solid #e4eee8
+}
+.result-head h2{font-size:22px;letter-spacing:-.7px}
+.result-body{padding:25px}
+.result-box{
+  border-color:#e3ede8;border-radius:15px;
+  background:linear-gradient(180deg,#fff,#fcfefd)
+}
+.price-big{font-size:28px;letter-spacing:-1px}
+.saving-banner{
+  background:linear-gradient(110deg,#e9f8ef,#f3fbf6);
+  border-color:#d9eee1;border-radius:15px
+}
+.verdict-badge{padding:8px 12px}
+.disclaimer{border-radius:14px;background:#fff9ec}
+.empty-state{
+  border-color:#d8e8e0;border-radius:20px;
+  background:linear-gradient(145deg,#fbfefc,#f4faf7)
+}
+.empty-illustration{
+  background:linear-gradient(145deg,#dff3e9,#eef8f3);
+  box-shadow:0 10px 25px rgba(32,121,88,.08)
+}
+.brand-price-panel{
+  position:relative;overflow:hidden;
+  border:1px solid #dcece4;border-radius:20px;
+  padding:24px;background:linear-gradient(145deg,#f7fcf9 0%,#fff 56%,#f2f8ff 100%);
+  box-shadow:0 14px 35px rgba(24,75,61,.06)
+}
+.brand-price-panel:before{
+  content:"";position:absolute;right:-70px;top:-100px;width:220px;height:220px;
+  border-radius:50%;background:radial-gradient(circle,rgba(120,192,160,.12),transparent 70%);
+  pointer-events:none
+}
+.brand-panel-heading{position:relative}
+.brand-panel-icon{border-radius:15px;box-shadow:0 9px 20px rgba(12,118,110,.2)}
+.brand-price-grid{position:relative;gap:14px}
+.brand-price-card{
+  border:1px solid #e2ece7;border-radius:16px;padding:18px;
+  box-shadow:0 6px 20px rgba(27,75,60,.04);
+  background:rgba(255,255,255,.92)
+}
+.brand-price-card:hover{
+  transform:translateY(-3px);border-color:#b9ddce;
+  box-shadow:0 14px 27px rgba(27,75,60,.09)
+}
+.brand-price-card h4{font-size:17px}
+.brand-card-icon{border-radius:12px;background:linear-gradient(145deg,#e8f2ff,#f2f7ff)}
+.brand-composition{border:1px solid #e8f0ec;background:#f7fbf9;border-radius:11px}
+.brand-pack-chip{border-radius:9px;background:#f8fcfa}
+.brand-record-note{letter-spacing:.25px}
+.brand-source-foot{position:relative}
+.app-footer{padding-top:20px}
+button:focus-visible,a:focus-visible,input:focus-visible{
+  outline:3px solid rgba(34,151,119,.3);outline-offset:3px
+}
+@media(max-width:900px){
+  .main-area{padding:0 25px}
+  .welcome-row{padding:25px 27px}
+}
+@media(max-width:640px){
+  .main-area{padding:0 14px}
+  .topbar{height:62px}
+  .page{padding-top:23px}
+  .welcome-row{
+    min-height:0;padding:23px 19px;border-radius:19px;
+    margin-bottom:17px
+  }
+  .welcome-row h1{font-size:30px;letter-spacing:-1.35px}
+  .welcome-row .lead{max-width:290px;font-size:11px}
+  .welcome-art{width:90px;height:90px;margin:0 -5px 0 0;transform:scale(.72);transform-origin:center right}
+  .art-circle{right:0;top:0}
+  .art-pill,.art-spark{display:none}
+  .search-panel{padding:18px 16px;border-radius:17px;margin-bottom:23px}
+  .panel-heading{gap:10px}
+  .panel-heading h2{font-size:14px}
+  .search-form{gap:8px}
+  .search-form .btn{padding:0 12px;font-size:10px;gap:6px}
+  .search-input-wrap{padding:0 10px;gap:7px}
+  .search-input-wrap input{font-size:11px}
+  .quick-search{gap:6px}
+  .quick-search .chip{padding:7px 9px}
+  .action-grid{gap:9px}
+  .action-card{padding:13px 11px;gap:9px;border-radius:13px}
+  .action-icon{width:35px;height:35px;font-size:19px}
+  .action-copy strong{font-size:10px}
+  .action-copy small{font-size:9px}
+  .bottom-grid{grid-template-columns:1fr;gap:10px}
+  .result-head{padding:17px}
+  .result-body{padding:14px}
+  .result-grid{grid-template-columns:1fr}
+  .brand-price-panel{padding:16px;border-radius:17px}
+  .brand-price-grid{grid-template-columns:1fr}
+  .brand-price-card{padding:15px}
+  .app-footer{font-size:9px;flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
