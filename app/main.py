@@ -340,6 +340,45 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
             "source_type": candidate.source_type,
             "confidence_level": candidate.confidence_level
         }}
+    # Search imported PMBI products; only reviewer-entered NPPA records can become brand candidates.
+    import re
+    pmbi_match = db.scalar(select(PMBIProduct).where(
+        or_(func.lower(PMBIProduct.generic_name).like(f"%{q}%"),
+            func.lower(PMBIProduct.drug_code)==q)
+    ).order_by(PMBIProduct.generic_name).limit(1))
+    if pmbi_match:
+        def norm_tokens(value):
+            words=set(re.findall(r"[a-z0-9]+", (value or "").lower()))
+            return words-{"tablet","tablets","capsule","capsules","ip","usp","bp","oral","injection","injections","syrup","for","use"}
+        p_tokens=norm_tokens(pmbi_match.generic_name)
+        p_strength=set(re.findall(r"\d+(?:\.\d+)?\s?(?:mg|mcg|g|ml|iu|%)",pmbi_match.generic_name.lower()))
+        p_form=next((x for x in ["tablet","capsule","injection","syrup","suspension","cream","ointment","gel","drops"] if x in pmbi_match.generic_name.lower()),"")
+        brand_matches=[]
+        for brand in db.scalars(select(VerifiedMedicine)).all():
+            b_tokens=norm_tokens(brand.composition+" "+brand.strength)
+            b_strength=set(re.findall(r"\d+(?:\.\d+)?\s?(?:mg|mcg|g|ml|iu|%)",(brand.composition+" "+brand.strength).lower()))
+            b_form=(brand.dosage_form or "").lower()
+            score=len(p_tokens & b_tokens)/max(1,len(p_tokens | b_tokens))
+            form_ok=(not p_form or p_form in b_form or (p_form=="tablet" and "tab" in b_form) or (p_form=="capsule" and "cap" in b_form))
+            if score>=0.70 and p_strength and p_strength==b_strength and form_ok:
+                brand_matches.append({"name":brand.product_name,"manufacturer":brand.manufacturer,"price":brand.mrp_inr,
+                    "composition":brand.composition,"strength":brand.strength,"form":brand.dosage_form,
+                    "pack_size":brand.pack_size,"source":brand.source_name,"source_url":brand.source_url,
+                    "source_checked_at":brand.source_checked_at,"data_status":"NPPA_SOURCE_REVIEW_REQUIRED"})
+        return {"result":{
+            "name":pmbi_match.generic_name,"composition":pmbi_match.generic_name,"strength":"See full generic formulation",
+            "form":p_form or "See product name","manufacturer":"Pradhan Mantri Bhartiya Janaushadhi Pariyojana",
+            "brand_price":None,"generic_name":"Jan Aushadhi · Drug Code "+pmbi_match.drug_code,
+            "generic_composition":pmbi_match.generic_name,"generic_price":pmbi_match.mrp_inr,
+            "alternatives":brand_matches,"saving":None,"verdict":"not_enough_data",
+            "reason":"PMBI catalogue record found. Brand matches are shown only when a source-documented NPPA record meets strict text, strength and dosage-form checks. Review the exact label and pack before comparing; price data does not establish clinical interchangeability.",
+            "confidence":None,"source":"PMBI product list · "+pmbi_match.source_file+" · imported "+pmbi_match.imported_at,
+            "source_url":"https://janaushadhi.gov.in/product-portfolio/product-view-list",
+            "pack_size":pmbi_match.unit_size,"data_status":"PMBI_CATALOGUE",
+            "pmbi_drug_code":pmbi_match.drug_code,"pmbi_pack_mrp":pmbi_match.mrp_inr,
+            "nppa_url":"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine",
+            "brand_match_count":len(brand_matches)
+        }}
     legacy=db.scalars(select(LegacyMedicine)).all()
     match=next((r for r in legacy if any(t.strip().lower() in q or q in t.strip().lower() for t in r.search_terms.split("|"))),None)
     if match:
