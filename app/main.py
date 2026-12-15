@@ -447,6 +447,76 @@ def compare(payload: CompareRequest, db: Session = Depends(get_db)):
     if not query: return {"result":{"name":"", "verdict":"not_enough_data", "reason":"Enter a medicine name to search."}}
     q=query.lower()
 
+    # Brand-first workflow: when the user types a branded product, resolve it to a
+    # source-backed candidate and return the corresponding PMBI alternative first.
+    brand_candidate = db.scalar(select(ComparisonCandidate).where(
+        func.lower(ComparisonCandidate.brand_product).like(f"%{q}%")
+    ).order_by(ComparisonCandidate.brand_product).limit(1))
+    if brand_candidate:
+        related = db.scalars(select(ComparisonCandidate).where(
+            ComparisonCandidate.formulation_key == brand_candidate.formulation_key
+        )).all() if brand_candidate.formulation_key else [brand_candidate]
+        alternatives = []
+        for item in related:
+            if item.pmbi_per_unit_mrp is None or item.brand_per_unit_mrp is None:
+                continue
+            delta = round(item.brand_per_unit_mrp - item.pmbi_per_unit_mrp, 2)
+            alternatives.append({
+                "name": item.pmbi_product_name or item.generic_formulation,
+                "type": "Jan Aushadhi (PMBI generic)",
+                "manufacturer": "Pradhan Mantri Bhartiya Janaushadhi Pariyojana",
+                "composition": item.generic_formulation,
+                "strength": item.generic_formulation,
+                "form": item.dosage_form,
+                "pack_size": item.pmbi_pack_size,
+                "price": item.pmbi_mrp,
+                "per_unit_price": item.pmbi_per_unit_mrp,
+                "brand_name": item.brand_product,
+                "brand_manufacturer": item.manufacturer,
+                "brand_pack_size": item.brand_pack_size,
+                "brand_pack_mrp": item.brand_mrp,
+                "brand_per_unit_mrp": item.brand_per_unit_mrp,
+                "difference_per_unit": delta if delta > 0 else None,
+                "data_status": "SOURCE_BACKED_CANDIDATE_REVIEW_REQUIRED",
+                "source": item.brand_price_source or "Source recorded in MedSetu comparison dataset",
+                "source_date": item.brand_mrp_date or "Not independently dated",
+                "verification_status": item.verification_status or "Exact pack label and current MRP require review"
+            })
+        alternatives.sort(key=lambda x: (x["per_unit_price"] is None, x["per_unit_price"] or 0))
+        delta = round(brand_candidate.brand_per_unit_mrp - brand_candidate.pmbi_per_unit_mrp, 2)
+        return {"result": {
+            "name": brand_candidate.brand_product,
+            "composition": brand_candidate.generic_formulation,
+            "strength": brand_candidate.generic_formulation,
+            "form": brand_candidate.dosage_form,
+            "manufacturer": brand_candidate.manufacturer,
+            "brand_price": brand_candidate.brand_per_unit_mrp,
+            "brand_pack_mrp": brand_candidate.brand_mrp,
+            "brand_pack_size": brand_candidate.brand_pack_size,
+            "generic_name": brand_candidate.pmbi_product_name or brand_candidate.generic_formulation,
+            "generic_composition": brand_candidate.generic_formulation,
+            "generic_price": brand_candidate.pmbi_per_unit_mrp,
+            "pmbi_pack_mrp": brand_candidate.pmbi_mrp,
+            "pmbi_pack_size": brand_candidate.pmbi_pack_size,
+            "pmbi_drug_code": brand_candidate.pmbi_drug_code,
+            "saving": delta if delta > 0 else None,
+            "alternatives": alternatives,
+            "data_status": "SOURCE_BACKED_CANDIDATE",
+            "verdict": "not_enough_data",
+            "reason": "You searched for a branded medicine. MedSetu found a PMBI catalogue comparison candidate. Check exact active ingredients, strength, dosage form, release type and pack label. This is a price lead, not a verified therapeutic substitute.",
+            "confidence": None,
+            "source": "MedSetu PMBI/brand comparison candidate dataset",
+            "source_url": "",
+            "pack_size": "PMBI " + brand_candidate.pmbi_pack_size + " · Brand " + brand_candidate.brand_pack_size,
+            "brand_mrp_date": brand_candidate.brand_mrp_date or "Not independently dated",
+            "pmbi_research_date": "Not independently dated",
+            "verification_status": brand_candidate.verification_status or "Manual pack verification required",
+            "clinical_note": brand_candidate.clinical_note or "Do not switch medicines without a pharmacist or prescriber.",
+            "brand_price_source": brand_candidate.brand_price_source or "Source details recorded in dataset",
+            "price_basis": "MRP per unit; total pack MRPs and pack sizes displayed separately",
+            "source_type": brand_candidate.source_type,
+            "confidence_level": brand_candidate.confidence_level
+        }}
     verified_match = db.scalar(select(VerifiedMedicine).where(or_(func.lower(VerifiedMedicine.product_name).like(f"%{q}%"),func.lower(VerifiedMedicine.composition).like(f"%{q}%"))).order_by(VerifiedMedicine.source_checked_at.desc()).limit(1))
     if verified_match:
         verified_alternatives = db.scalars(select(VerifiedMedicine).where(VerifiedMedicine.composition == verified_match.composition, VerifiedMedicine.strength == verified_match.strength, VerifiedMedicine.dosage_form == verified_match.dosage_form, VerifiedMedicine.pack_size == verified_match.pack_size, VerifiedMedicine.id != verified_match.id).order_by(VerifiedMedicine.mrp_inr.asc())).all()
