@@ -299,6 +299,144 @@ def health(): return {"status":"ok", "database":"connected", "database_type":"po
 @app.get("/api/info")
 def api_info(): return {"name":"MedSetu API", "status":"running", "docs":"/docs", "notice":"Educational prototype. MedSetu informs; it never prescribes."}
 
+
+def _mcp_payload(response_text):
+    """Read either JSON or Server-Sent Events returned by a Streamable HTTP MCP server."""
+    text_body = (response_text or "").strip()
+    if not text_body:
+        return {}
+    try:
+        return json.loads(text_body)
+    except Exception:
+        pass
+    events = []
+    for line in text_body.splitlines():
+        if line.startswith("data:"):
+            raw = line[5:].strip()
+            if raw and raw != "[DONE]":
+                try:
+                    events.append(json.loads(raw))
+                except Exception:
+                    continue
+    return events[-1] if events else {"text": text_body[:12000]}
+
+def _mcp_exchange(method, params=None, session_id=None, notification=False):
+    body = {"jsonrpc": "2.0", "method": method}
+    if not notification:
+        body["id"] = int(time.time() * 1000) % 2147483647
+    if params is not None:
+        body["params"] = params
+    data = json.dumps(body).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "User-Agent": "MedSetu/1.0 (educational medicine price comparison)"
+    }
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    req = URLRequest("https://counterfoil.in/mcp", data=data, headers=headers, method="POST")
+    with urlopen(req, timeout=18) as response:
+        new_session = response.headers.get("Mcp-Session-Id") or session_id
+        raw = response.read().decode("utf-8", "replace")
+    return _mcp_payload(raw), new_session
+
+def _mcp_tool_arguments(tool, query):
+    schema = tool.get("inputSchema") or {}
+    props = schema.get("properties") or {}
+    required = schema.get("required") or []
+    args = {}
+    preferred = ("query", "search", "term", "brand", "molecule", "composition", "medicine", "name", "q")
+    string_keys = [k for k, v in props.items() if v.get("type") == "string"]
+    ordered = [k for k in preferred if k in string_keys]
+    ordered += [k for k in string_keys if k not in ordered]
+    for key in required:
+        if key in props and props[key].get("type") == "string":
+            args[key] = query
+    if not args and ordered:
+        args[ordered[0]] = query
+    return args
+
+def _mcp_result_text(result):
+    if not isinstance(result, dict):
+        return str(result)[:12000]
+    structured = result.get("structuredContent")
+    if structured is not None:
+        return json.dumps(structured, ensure_ascii=False)[:12000]
+    content = result.get("content")
+    if isinstance(content, list):
+        parts = [str(x.get("text", "")) for x in content if isinstance(x, dict) and x.get("text")]
+        if parts:
+            return "\n".join(parts)[:12000]
+    return json.dumps(result, ensure_ascii=False)[:12000]
+
+@app.get("/api/brand-search")
+def brand_search(q: str = Query(..., min_length=2, max_length=120)):
+    """
+    Search Counterfoil's free MCP record of NPPA-filed Indian brand MRPs.
+    This is an independent aggregation of NPPA filings, not a direct NPPA API.
+    """
+    query = q.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Enter a medicine or brand name.")
+    try:
+        init_result, session_id = _mcp_exchange("initialize", {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "MedSetu", "version": "1.0"}
+        })
+        _mcp_exchange("notifications/initialized", {}, session_id, notification=True)
+        listed, session_id = _mcp_exchange("tools/list", {}, session_id)
+        tools = (listed.get("result") or {}).get("tools") or []
+        if not tools:
+            raise RuntimeError("The medicine-price service returned no searchable tools.")
+        by_name = {str(t.get("name", "")).lower(): t for t in tools}
+        wanted = ["search_medicines", "get_brand", "compare_prices"]
+        outputs = []
+        for wanted_name in wanted:
+            tool = by_name.get(wanted_name)
+            if not tool:
+                continue
+            args = _mcp_tool_arguments(tool, query)
+            try:
+                called, session_id = _mcp_exchange("tools/call", {
+                    "name": tool["name"], "arguments": args
+                }, session_id)
+                result = called.get("result") or called
+                outputs.append({
+                    "tool": tool["name"],
+                    "label": {"search_medicines":"Brand and formulation matches",
+                              "get_brand":"Brand price details",
+                              "compare_prices":"Other brands by composition"}.get(wanted_name, tool["name"]),
+                    "data": _mcp_result_text(result),
+                    "isError": bool(result.get("isError")) if isinstance(result, dict) else False
+                })
+            except Exception as tool_error:
+                outputs.append({"tool": tool.get("name"), "label": wanted_name,
+                                "data": "This lookup was unavailable: " + str(tool_error)[:240],
+                                "isError": True})
+        if not outputs:
+            raise RuntimeError("The price service does not expose the expected medicine search tools.")
+        return {
+            "query": query,
+            "provider": "Counterfoil medicine price record",
+            "underlying_source": "NPPA company-filed medicine price records",
+            "filing_period": "October 2026",
+            "record_read_date": "14 December 2026",
+            "refresh_frequency": "Weekly (provider-stated)",
+            "attribution": "Source: Counterfoil medicine price record, derived from NPPA Pharma Sahi Daam filings. Free-use terms require attribution.",
+            "provider_url": "https://counterfoil.in/medicines/",
+            "data_status": "THIRD_PARTY_NPPA_DERIVED_RECORD",
+            "results": outputs,
+            "notice": "Filed MRP is a maximum retail price, not a live pharmacy selling price or stock confirmation. Matching records do not establish clinical interchangeability."
+        }
+    except HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Free medicine-price source returned HTTP " + str(exc.code))
+    except (URLError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Free medicine-price source is temporarily unavailable.")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Could not retrieve the free medicine-price record: " + str(exc)[:220])
+
+
 @app.post("/api/compare")
 @app.post("/compare")
 @app.post("/api/search")
